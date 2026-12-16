@@ -444,7 +444,8 @@ A CIDR with host bits set, such as `192.0.2.10/24`, is used in its network form
 (`192.0.2.0/24`), and an address entered as `/32` is used as the bare address.
 That is how pf keeps and lists them, so the tables match what pf holds instead of
 being rewritten on every run, and the `resolved` field of the status output shows
-the form actually used.
+the form actually used. Beside it, `unresolved` lists the device's MACs that are not
+seen now.
 
 ## Schedules
 
@@ -463,7 +464,7 @@ Blocking messaging).
 The switch answers at once and shows the device's new state: the override is
 saved, and the sync that applies it runs in the background, so the block list
 follows a few seconds later, or within the minute when a sync is already running.
-The count under the table ("1 blocked via NoInternet") is read from the block
+The count under the table ("1 address blocked via NoInternet") is read from the block
 list, so it can lag for those seconds; the widget reads the status again 20
 seconds after a change, by when it has caught up. If the change gets no answer
 in time, or the firewall refuses it, the widget still shows what the firewall
@@ -800,12 +801,12 @@ renaming the alias in both directions, confirming the aliases rename in place, t
 rule follows, the old pf table is flushed, no duplicate pair appears and
 enforcement never lapses.
 
-**Tests.** Fourteen test files, which need no OPNsense and no network, only PHP 8.1
+**Tests.** Fifteen test files, which need no OPNsense and no network, only PHP 8.1
 or later (with its dom, ctype, filter and SimpleXML extensions), Python 3 and, for
 the widget, Node.js 22 or later (it loads the widget's ES module without a
 package.json):
 
-    php tests/ScheduleTest.php; php tests/AddressTest.php; php tests/MessagingTest.php; php tests/MessagingDataTest.php; php tests/MigrationTest.php; php tests/FirewallTest.php; php tests/GamingTest.php; php tests/GamingDataTest.php; php tests/GamesTest.php; php tests/OverrideTest.php; python3 -I tests/BuildMessagingDataTest.py; python3 -I tests/CheckGamingHostsTest.py; python3 -I tests/BuildFrontEndRangesTest.py; node --test tests/WidgetTest.mjs
+    php tests/ScheduleTest.php; php tests/AddressTest.php; php tests/MessagingTest.php; php tests/MessagingDataTest.php; php tests/MigrationTest.php; php tests/FirewallTest.php; php tests/GamingTest.php; php tests/GamingDataTest.php; php tests/GamesTest.php; php tests/OverrideTest.php; python3 -I tests/BuildMessagingDataTest.py; python3 -I tests/CheckGamingHostsTest.py; python3 -I tests/BuildFrontEndRangesTest.py; node --test tests/WidgetTest.mjs tests/PageTest.mjs
 
 Each prints a line per check and exits 1 when one fails. All pass, re-run on
 2026-12-16:
@@ -813,7 +814,7 @@ Each prints a line per check and exits 1 when one fails. All pass, re-run on
 | File | Checks | What it covers |
 |---|---|---|
 | `tests/ScheduleTest.php` | 19 | the schedule decision |
-| `tests/AddressTest.php` | 43 | a device's addresses: one or several read from the field, each once; what pf is given for them, with a MAC in use, not in use, or holding an address also entered; and what the settings accept and refuse |
+| `tests/AddressTest.php` | 54 | a device's addresses: one or several read from the field, each once; what pf is given for them, with a MAC in use, not in use, or holding an address also entered; which of them the internet, messaging and gaming blocks and the status hold; and what the settings accept and refuse |
 | `tests/MessagingTest.php` | 173 | the messaging decision, the IPv4 helpers, the one check every range passes before a table, the order names are looked up in, which protected names count for the selected apps, the builders of the server list and its cache, the check of ranges for protected addresses, the choice of connections to drop, alias conflicts, and the scan of the configuration that uninstall relies on |
 | `tests/GamingTest.php` | 54 | the gaming decision, the UDP port alias as the complement of the safe-list, the firewall's own addresses, the destinations never treated as gaming, when no device may be denied gaming (a renamed or missing object, an incomplete never-blocked table), which DNS answers of a game host may be blocked, the plain and proxy game hosts and which answers of each count, the game-servers table from the game list, the choice of connections to drop, the markers and the gaming alias names |
 | `tests/GamingDataTest.php` | 27 | `gaming.json`: the safe-list and the game TCP ports as designed, ordered and disjoint, no port other services need, none of the ports left off on purpose, the game hosts, the one proxy host and its proxy suffix, the publisher domains, every range public and clear of the shared CDNs, the shared hosting domains, the shared front ends (the documented ones pinned, Google's generated) and every front-end range public, the shipped games' current addresses left blockable by every guard, every shipped game passing the checks a saved game must pass and fitting its settings fields; and the settings model's Gaming field, alias-name rule and game fields |
@@ -823,7 +824,8 @@ Each prints a line per check and exits 1 when one fails. All pass, re-run on
 | `tests/MigrationTest.php` | 8 | the settings migrations: to 1.2.0, a saved selection gains the new apps and an empty one stays empty; to 1.4.0, the game list is offered every shipped game, found beside the scripts |
 | `tests/FirewallTest.php` | 10 | loading a pf table: entries checked and put in pf's own form first, one pfctl call for the additions and one for the deletions, a failed call reported, and configd for each address only for a small change |
 | `tests/OverrideTest.php` | 7 | the widget's switch on the server: an override is saved and its sync started in the background, for each value; a GET, an unknown value or an unknown device refused with nothing saved or synced |
-| `tests/WidgetTest.mjs` | 10 | the address shown for a device with several, and the widget's switch: the override posted once and the firewall's state shown after it; the state shown even when the change gets no answer in time or is refused, with a note saying which; no claim to show the firewall's state when the status cannot be read either; one more status read after a change, so the block count catches up, cancelled when the widget closes; the loading cover taken down afterwards |
+| `tests/PageTest.mjs` | 8 | the settings page's address suggestions, for a first and a later address and as Firefox and Safari match them, and the addresses on the Status tab |
+| `tests/WidgetTest.mjs` | 11 | the address shown for a device with several, the count, and the widget's switch: the override posted once and the firewall's state shown after it; the state shown even when the change gets no answer in time or is refused, with a note saying which; no claim to show the firewall's state when the status cannot be read either; one more status read after a change, so the block count catches up, cancelled when the widget closes; the loading cover taken down afterwards |
 | `tests/BuildMessagingDataTest.py` | 41 | which part of Microsoft's list the data generator turns into ranges, how it builds the apps' ranges from RIPEstat and ARIN and from Meta's per-site server names and checks them, that it stops behind a filtering or failing resolver and on a per-site list that shrank, that no address is in two apps' ranges, and its check of the protected names' owners |
 | `tests/BuildFrontEndRangesTest.py` | 4 | how the front-end tool takes Google's front ends: every range Google uses less the ranges its cloud customers get, adjacent ranges collapsed, nothing left when the cloud ranges cover everything, IPv6 and other keys ignored |
 
@@ -854,8 +856,8 @@ additions, save checks, per-host memory, outcomes and cache), 10 of the model, t
 script, run outside the browser. All were caught but one, which only drops the
 hosts' validation message, wording no test pins; one more, a kept answer only half
 damaged, was missed at first, and the check added for it catches it. For a device's
-several addresses, 24 broken copies were all caught: 13 of `sync.php`, 7 of the
-settings model and 4 of the widget.
+several addresses, 47 broken copies were all caught: 26 of `sync.php`, 9 of the
+settings page, 7 of the settings model and 5 of the widget.
 
 **Several addresses (0.5.0)** have not been tried on a live firewall yet. On
 2026-12-16 `sync.php` was run as a whole over OPNsense core 26.7.7's own model
@@ -866,6 +868,8 @@ with another; a single address and a single unseen MAC behaved as in 0.4.1; and 
 entry put into the configuration by hand was left out without holding back the good
 one. Core's own validation accepted and refused lists as designed, and the settings
 page's suggestions and status were driven in headless Chrome.
+What Firefox and Safari offer after a comma is tested against the matching rules in
+their source, not in the browsers themselves.
 
 **Static analysis (the editable game list)**, on 2026-10-22. PHPStan 2.3.1 at its
 strictest level (9), over the plugin's scripts, library files, `controllers/` and

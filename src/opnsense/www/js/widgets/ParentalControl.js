@@ -172,7 +172,7 @@ export default class ParentalControl extends BaseWidget {
             }).join(''));
         }
         $('.pc-msg small').text(data.enabled
-            ? `${data.in_alias} blocked via ${data.alias}`
+            ? `${data.in_alias} ${data.in_alias === 1 ? 'address' : 'addresses'} blocked via ${data.alias}`
             : 'Parental control is disabled - no device is being blocked');
         this._fitHeight();
     }

@@ -129,15 +129,16 @@
          *   - a device seen only in a lease suggests its MAC, because its
          *     address is dynamic and would drift
          *
-         * The field takes several addresses, separated by commas, and the browser
-         * matches a suggestion against all of the text. So each suggestion carries
-         * what is already typed up to the last comma, and picking one adds to the
-         * list instead of replacing it.
+         * The field takes several addresses, separated by commas, and a browser
+         * matches a suggestion against all of the text: Firefox its label alone,
+         * the others its value or its label. So both carry what is already typed up
+         * to the last comma, and picking one adds to the list instead of replacing it.
          */
         var completeAddressList = function () {
             var typed = (/^.*, */.exec($('#device\\.address').val() || '') || [''])[0];
             $('#pc-address-list option').each(function () {
-                $(this).attr('value', typed + $(this).attr('data-address'));
+                $(this).attr('value', typed + $(this).attr('data-address'))
+                    .attr('label', typed + $(this).attr('data-label'));
             });
         };
         var choicesLoaded = false;
@@ -152,7 +153,7 @@
             var add = function (value, label) {
                 if (!value || seen[value]) { return; }
                 seen[value] = true;
-                $list.append($('<option>').attr('data-address', value).attr('value', value).attr('label', label));
+                $list.append($('<option>').attr('data-address', value).attr('data-label', label));
             };
             /* dnsmasq writes '*' for a client that sent no hostname */
             var nameOf = function (v, fallback) {
@@ -195,7 +196,7 @@
                 /* fill an empty name from the chosen entry, never overwrite one */
                 var $name = $('#device\\.name');
                 if ($name.val()) { return; }
-                var opt = $('#pc-address-list option[value="' + $(this).val() + '"]').attr('label') || '';
+                var opt = $('#pc-address-list option[value="' + $(this).val() + '"]').attr('data-label') || '';
                 var label = opt.split('  ·  ')[0];
                 if (label) { $name.val(label); }
             });
