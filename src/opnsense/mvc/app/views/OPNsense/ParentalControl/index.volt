@@ -128,7 +128,18 @@
          *     already pins that MAC to that address permanently
          *   - a device seen only in a lease suggests its MAC, because its
          *     address is dynamic and would drift
+         *
+         * The field takes several addresses, separated by commas, and the browser
+         * matches a suggestion against all of the text. So each suggestion carries
+         * what is already typed up to the last comma, and picking one adds to the
+         * list instead of replacing it.
          */
+        var completeAddressList = function () {
+            var typed = (/^.*, */.exec($('#device\\.address').val() || '') || [''])[0];
+            $('#pc-address-list option').each(function () {
+                $(this).attr('value', typed + $(this).attr('data-address'));
+            });
+        };
         var choicesLoaded = false;
         function loadAddressChoices() {
             if (choicesLoaded) { return; }
@@ -141,7 +152,7 @@
             var add = function (value, label) {
                 if (!value || seen[value]) { return; }
                 seen[value] = true;
-                $list.append($('<option>').attr('value', value).attr('label', label));
+                $list.append($('<option>').attr('data-address', value).attr('value', value).attr('label', label));
             };
             /* dnsmasq writes '*' for a client that sent no hostname */
             var nameOf = function (v, fallback) {
@@ -154,6 +165,7 @@
                     byIp[h.ip] = true;
                     add(h.ip, nameOf(h.host, h.ip) + '  ·  reserved' + (h.hwaddr ? '  ·  ' + h.hwaddr : ''));
                 });
+                completeAddressList();
                 ajaxCall('/api/dnsmasq/leases/search', {rowCount: 1000}, function (leases) {
                     ((leases || {}).rows || []).forEach(function (l) {
                         if (!l.address || byIp[l.address]) { return; }
@@ -163,6 +175,7 @@
                             add(l.address, nameOf(l.hostname, l.address) + '  ·  dynamic');
                         }
                     });
+                    completeAddressList();
                 });
             });
         }
@@ -172,6 +185,8 @@
             loadAddressChoices();
             var $addr = $('#device\\.address');
             $addr.attr('list', 'pc-address-list').attr('autocomplete', 'off');
+            $addr.off('input.pclist').on('input.pclist', completeAddressList);
+            completeAddressList();
             /* base_form has no native time type, so promote these to HTML5 time
                inputs after render. Their value format is HH:MM, which is exactly
                what the model already validates, so nothing else changes. */
@@ -219,6 +234,11 @@
                         addr += d.resolved
                             ? '<br/><small class="text-muted">&rarr; ' + $('<div>').text(d.resolved).html() + '</small>'
                             : '<br/><small class="text-danger">{{ lang._("not resolvable right now") }}</small>';
+                        // of several addresses, the MACs not in use now
+                        if (d.resolved && (d.unresolved || []).length) {
+                            addr += '<br/><small class="text-muted">' +
+                                "{{ lang._('not seen now: %s') }}".replace('%s', esc(d.unresolved.join(', '))) + '</small>';
+                        }
                     }
                     return '<tr><td>' + $('<div>').text(d.name).html() + '</td>' +
                            '<td>' + addr + '</td>' +

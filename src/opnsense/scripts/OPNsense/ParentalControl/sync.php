@@ -202,6 +202,52 @@ function isMac(string $v): bool
 }
 
 /**
+ * The addresses a device is entered with: one, or several separated by commas, such
+ * as its address on one network and the MAC it uses on another.
+ *
+ * @return list<string> as typed, each once, whatever the case of a MAC
+ */
+function deviceAddresses(string $v): array
+{
+    $list = [];
+    foreach (explode(',', $v) as $entry) {
+        $entry = trim($entry);
+        if ($entry !== '') {
+            $list[strtolower($entry)] ??= $entry;
+        }
+    }
+    return array_values($list);
+}
+
+/**
+ * What pf is to match for a device's addresses. A MAC is an identity, not something
+ * pf can match, so it becomes whatever addresses the device is using right now. One
+ * the firewall does not see now gives none and is reported: the other addresses are
+ * matched all the same.
+ *
+ * @param list<string> $addresses deviceAddresses()
+ * @param callable(string): list<string> $lookup macToAddresses()
+ * @return array{list<string>, list<string>} [targets, the MACs not seen now]; the
+ *         targets in the form pf keeps, so the table diffs settle and core's state
+ *         filter takes them, and each once
+ */
+function deviceTargets(array $addresses, callable $lookup): array
+{
+    $targets = [];
+    $unseen = [];
+    foreach ($addresses as $addr) {
+        $found = isMac($addr) ? $lookup($addr) : [$addr];
+        if ($found === []) {
+            $unseen[] = $addr;
+        }
+        foreach ($found as $target) {
+            $targets[] = canonicalTarget($target);
+        }
+    }
+    return [array_values(array_unique($targets)), $unseen];
+}
+
+/**
  * MAC -> current IPv4 address(es).
  *
  * pf has no layer-2 matching, so a MAC can only ever be resolved to an address
@@ -427,34 +473,27 @@ foreach ($mdl->devices->iterateItems() as $uuid => $dev) {
     );
     $gameInUse = $gameInUse
         || ($enabled && $dev->enabled->isEqual('1') && !$dev->gaming->isEqual('off'));
-    $addr = trim($dev->address->getValue());
+    $addresses = deviceAddresses($dev->address->getValue());
+    [$targets, $unseen] = deviceTargets($addresses, 'macToAddresses');
 
-    /* a MAC is an identity, not something pf can match - resolve it to whatever
-       address the device is using right now */
-    if (isMac($addr)) {
-        $targets = macToAddresses($addr);
-        if (empty($targets) && $blocked) {
-            $reason .= ' (MAC not currently resolvable)';
-        }
-        if (empty($targets) && $mBlocked) {
-            $mReason .= ' (MAC not currently resolvable)';
-        }
-        if (empty($targets) && $gBlocked) {
-            $gReason .= ' (MAC not currently resolvable)';
-        }
-    } else {
-        $targets = $addr === '' ? [] : [$addr];
+    /* Nothing of the device can be matched now: say so beside every block. While one
+       of its addresses is matched, a MAC that is not seen is no news - a device uses
+       one network at a time - so it is only listed, as 'unresolved'. */
+    if ($targets === [] && $unseen !== []) {
+        $note = ' (MAC not currently resolvable)';
+        $reason .= $blocked ? $note : '';
+        $mReason .= $mBlocked ? $note : '';
+        $gReason .= $gBlocked ? $note : '';
     }
-    /* in the form pf keeps, so the table diffs settle and core's state filter takes it */
-    $targets = array_map('canonicalTarget', $targets);
-    $resolved = implode(', ', $targets);
 
     $devices[] = [
         'uuid' => $uuid,
         'name' => $dev->name->getValue(),
-        'address' => $addr,
-        'is_mac' => isMac($addr),
-        'resolved' => $resolved,
+        'address' => implode(', ', $addresses),
+        /* with a MAC among them, the page and the widget show what they resolve to */
+        'is_mac' => array_filter($addresses, 'isMac') !== [],
+        'resolved' => implode(', ', $targets),
+        'unresolved' => $unseen,
         'mode' => $dev->mode->getValue(),
         'override' => $dev->override->getValue(),
         'enabled' => $dev->enabled->isEqual('1'),

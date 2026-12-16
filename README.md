@@ -395,10 +395,10 @@ number switched on (`games_enabled`), and per device `gaming`, `gaming_blocked` 
 
 ## Addressing a device
 
-The **Address** field takes an IPv4 address, a CIDR, or a MAC address. It is a
-plain text box with a suggestion list built from Dnsmasq, so you can type a
-value or pick a known device — and what is suggested depends on how the device
-is known:
+The **Address** field takes an IPv4 address, a CIDR, or a MAC address, or several
+of them separated by commas (see below). It is a plain text box with a suggestion
+list built from Dnsmasq, so you can type a value or pick a known device — and what
+is suggested depends on how the device is known:
 
 - a device with a **static reservation** suggests its **IP**, because the
   reservation already pins that MAC to that address permanently
@@ -406,7 +406,21 @@ is known:
   dynamic and would otherwise drift
 
 Picking an entry fills an empty Name field from the device's hostname; an
-existing name is never overwritten.
+existing name is never overwritten. After a comma, picking one adds it to the
+list.
+
+**Several addresses.** A device that joins another of the firewall's networks, such
+as a guest Wi-Fi, gets another address there, and the one entered for it at home no
+longer matches. Enter both, in any mix:
+
+    192.0.2.10, 00:00:5e:00:53:02
+
+All of them follow the one device's schedule, messaging and gaming settings, and its
+switch on the widget. Each is matched by itself: a MAC that is not in use now does
+not hold back the others. Status shows the addresses being matched, and the MACs
+*not seen now*; only when none of a blocked device's addresses can be matched does
+its reason say so. An address the plugin was not given is not blocked, so a device
+that joins a network under an address not on its list has internet there.
 
 A MAC is resolved to whatever address the device currently holds — from ARP
 first, falling back to DHCP leases. This is not layer-2 filtering: pf has no MAC
@@ -417,7 +431,9 @@ The consequences are worth knowing:
   so rather than implying the device is covered (it is also not using the
   internet at that moment, so nothing escapes)
 - a change of address is only picked up on the next sync
-- a randomised MAC cannot be followed at all
+- a MAC that keeps changing cannot be followed. A phone's private Wi-Fi address,
+  which it keeps for one network, can be entered like any other, but it stops
+  matching when the phone makes a new one, which its owner can have it do
 
 **A static DHCP reservation plus its IP is the more reliable choice**, and is
 already MAC-based identity — the reservation pins that MAC to that address
@@ -560,6 +576,14 @@ switched on. 0.3.0's learned game-server addresses are dropped, because it did n
 record which host gave each one, so they could never go when a game does; the
 first sync after the upgrade looks the hosts up again, and the proxy host's kept
 answer carries over.
+
+## Upgrading from 0.4.x
+
+One install run is enough, and every saved device keeps working as it is.
+
+Before going back to an older version, leave one address in each device: 0.4.1 and
+earlier read a list as a single address, which pf refuses, so such a device would not
+be blocked.
 
 ## Keeping it installed
 
@@ -776,19 +800,20 @@ renaming the alias in both directions, confirming the aliases rename in place, t
 rule follows, the old pf table is flushed, no duplicate pair appears and
 enforcement never lapses.
 
-**Tests.** Thirteen test files, which need no OPNsense and no network, only PHP 8.1
+**Tests.** Fourteen test files, which need no OPNsense and no network, only PHP 8.1
 or later (with its dom, ctype, filter and SimpleXML extensions), Python 3 and, for
 the widget, Node.js 22 or later (it loads the widget's ES module without a
 package.json):
 
-    php tests/ScheduleTest.php; php tests/MessagingTest.php; php tests/MessagingDataTest.php; php tests/MigrationTest.php; php tests/FirewallTest.php; php tests/GamingTest.php; php tests/GamingDataTest.php; php tests/GamesTest.php; php tests/OverrideTest.php; python3 -I tests/BuildMessagingDataTest.py; python3 -I tests/CheckGamingHostsTest.py; python3 -I tests/BuildFrontEndRangesTest.py; node --test tests/WidgetTest.mjs
+    php tests/ScheduleTest.php; php tests/AddressTest.php; php tests/MessagingTest.php; php tests/MessagingDataTest.php; php tests/MigrationTest.php; php tests/FirewallTest.php; php tests/GamingTest.php; php tests/GamingDataTest.php; php tests/GamesTest.php; php tests/OverrideTest.php; python3 -I tests/BuildMessagingDataTest.py; python3 -I tests/CheckGamingHostsTest.py; python3 -I tests/BuildFrontEndRangesTest.py; node --test tests/WidgetTest.mjs
 
 Each prints a line per check and exits 1 when one fails. All pass, re-run on
-2026-11-02:
+2026-12-16:
 
 | File | Checks | What it covers |
 |---|---|---|
 | `tests/ScheduleTest.php` | 19 | the schedule decision |
+| `tests/AddressTest.php` | 43 | a device's addresses: one or several read from the field, each once; what pf is given for them, with a MAC in use, not in use, or holding an address also entered; and what the settings accept and refuse |
 | `tests/MessagingTest.php` | 173 | the messaging decision, the IPv4 helpers, the one check every range passes before a table, the order names are looked up in, which protected names count for the selected apps, the builders of the server list and its cache, the check of ranges for protected addresses, the choice of connections to drop, alias conflicts, and the scan of the configuration that uninstall relies on |
 | `tests/GamingTest.php` | 54 | the gaming decision, the UDP port alias as the complement of the safe-list, the firewall's own addresses, the destinations never treated as gaming, when no device may be denied gaming (a renamed or missing object, an incomplete never-blocked table), which DNS answers of a game host may be blocked, the plain and proxy game hosts and which answers of each count, the game-servers table from the game list, the choice of connections to drop, the markers and the gaming alias names |
 | `tests/GamingDataTest.php` | 27 | `gaming.json`: the safe-list and the game TCP ports as designed, ordered and disjoint, no port other services need, none of the ports left off on purpose, the game hosts, the one proxy host and its proxy suffix, the publisher domains, every range public and clear of the shared CDNs, the shared hosting domains, the shared front ends (the documented ones pinned, Google's generated) and every front-end range public, the shipped games' current addresses left blockable by every guard, every shipped game passing the checks a saved game must pass and fitting its settings fields; and the settings model's Gaming field, alias-name rule and game fields |
@@ -798,7 +823,7 @@ Each prints a line per check and exits 1 when one fails. All pass, re-run on
 | `tests/MigrationTest.php` | 8 | the settings migrations: to 1.2.0, a saved selection gains the new apps and an empty one stays empty; to 1.4.0, the game list is offered every shipped game, found beside the scripts |
 | `tests/FirewallTest.php` | 10 | loading a pf table: entries checked and put in pf's own form first, one pfctl call for the additions and one for the deletions, a failed call reported, and configd for each address only for a small change |
 | `tests/OverrideTest.php` | 7 | the widget's switch on the server: an override is saved and its sync started in the background, for each value; a GET, an unknown value or an unknown device refused with nothing saved or synced |
-| `tests/WidgetTest.mjs` | 7 | the widget's switch: the override posted once and the firewall's state shown after it; the state shown even when the change gets no answer in time or is refused, with a note saying which; no claim to show the firewall's state when the status cannot be read either; one more status read after a change, so the block count catches up, cancelled when the widget closes; the loading cover taken down afterwards |
+| `tests/WidgetTest.mjs` | 10 | the address shown for a device with several, and the widget's switch: the override posted once and the firewall's state shown after it; the state shown even when the change gets no answer in time or is refused, with a note saying which; no claim to show the firewall's state when the status cannot be read either; one more status read after a change, so the block count catches up, cancelled when the widget closes; the loading cover taken down afterwards |
 | `tests/BuildMessagingDataTest.py` | 41 | which part of Microsoft's list the data generator turns into ranges, how it builds the apps' ranges from RIPEstat and ARIN and from Meta's per-site server names and checks them, that it stops behind a filtering or failing resolver and on a per-site list that shrank, that no address is in two apps' ranges, and its check of the protected names' owners |
 | `tests/BuildFrontEndRangesTest.py` | 4 | how the front-end tool takes Google's front ends: every range Google uses less the ranges its cloud customers get, adjacent ranges collapsed, nothing left when the cloud ranges cover everything, IPv6 and other keys ignored |
 
@@ -828,7 +853,19 @@ additions, save checks, per-host memory, outcomes and cache), 10 of the model, t
 1.4.0 migration and the data pins, 1 of the front ends and 2 of the Games tab's
 script, run outside the browser. All were caught but one, which only drops the
 hosts' validation message, wording no test pins; one more, a kept answer only half
-damaged, was missed at first, and the check added for it catches it.
+damaged, was missed at first, and the check added for it catches it. For a device's
+several addresses, 24 broken copies were all caught: 13 of `sync.php`, 7 of the
+settings model and 4 of the widget.
+
+**Several addresses (0.5.0)** have not been tried on a live firewall yet. On
+2026-12-16 `sync.php` was run as a whole over OPNsense core 26.7.7's own model
+classes, with pf, configd and the ARP table stood in: a device's IP and MAC joined
+the block table together and had their connections dropped; the MAC's address left
+the table when the MAC was no longer seen, and its new one joined when it came back
+with another; a single address and a single unseen MAC behaved as in 0.4.1; and a bad
+entry put into the configuration by hand was left out without holding back the good
+one. Core's own validation accepted and refused lists as designed, and the settings
+page's suggestions and status were driven in headless Chrome.
 
 **Static analysis (the editable game list)**, on 2026-10-22. PHPStan 2.3.1 at its
 strictest level (9), over the plugin's scripts, library files, `controllers/` and
