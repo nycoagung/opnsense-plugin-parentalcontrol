@@ -202,6 +202,119 @@ function isMac(string $v): bool
 }
 
 /**
+ * The addresses a device is entered with: one, or several separated by commas, such
+ * as its address on one network and the MAC it uses on another.
+ *
+ * @return list<string> as typed, each once, whatever the case of a MAC
+ */
+function deviceAddresses(string $v): array
+{
+    $list = [];
+    foreach (explode(',', $v) as $entry) {
+        $entry = trim($entry);
+        if ($entry !== '') {
+            $list[strtolower($entry)] ??= $entry;
+        }
+    }
+    return array_values($list);
+}
+
+/**
+ * What pf is to match for a device's addresses. A MAC is an identity, not something
+ * pf can match, so it becomes whatever addresses the device is using right now. One
+ * the firewall does not see now gives none and is reported: the other addresses are
+ * matched all the same.
+ *
+ * @param list<string> $addresses deviceAddresses()
+ * @param callable(string): list<string> $lookup macToAddresses()
+ * @return array{list<string>, list<string>} [targets, the MACs not seen now]; the
+ *         targets in the form pf keeps, so the table diffs settle and core's state
+ *         filter takes them, and each once
+ */
+function deviceTargets(array $addresses, callable $lookup): array
+{
+    $targets = [];
+    $unseen = [];
+    foreach ($addresses as $addr) {
+        $found = isMac($addr) ? $lookup($addr) : [$addr];
+        if ($found === []) {
+            $unseen[] = $addr;
+        }
+        foreach ($found as $target) {
+            $targets[] = canonicalTarget($target);
+        }
+    }
+    return [array_values(array_unique($targets)), $unseen];
+}
+
+/**
+ * Every device, resolved now: its line in the status, and what each block is to match.
+ * All of a device's addresses go into each block the device is under.
+ *
+ * @param iterable<string, BaseField> $items the devices, by uuid
+ * @param callable(string): list<string> $lookup macToAddresses()
+ * @return array{devices: list<array<string, mixed>>,
+ *         blocked: array{internet: array<string, true>, messaging: array<string, true>, gaming: array<string, true>},
+ *         in_use: array{messaging: bool, gaming: bool}} the blocks' addresses are the keys
+ */
+function resolveDevices(iterable $items, bool $enabled, callable $lookup): array
+{
+    $devices = [];
+    $blockSets = ['internet' => [], 'messaging' => [], 'gaming' => []];
+    $inUse = ['messaging' => false, 'gaming' => false];
+    foreach ($items as $uuid => $dev) {
+        $on = $dev->enabled->isEqual('1');
+        $messaging = $dev->messaging->getValue();
+        $gaming = $dev->gaming->getValue();
+        $schedule = deviceSchedule($dev);
+        $decisions = [
+            'internet' => resolveDevice($dev, $enabled, $schedule),
+            'messaging' => messagingDecision($enabled, $on, $messaging, $schedule),
+            'gaming' => gamingDecision($enabled, $on, $gaming, $schedule),
+        ];
+        $inUse['messaging'] = $inUse['messaging'] || ($enabled && $on && $messaging !== 'off');
+        $inUse['gaming'] = $inUse['gaming'] || ($enabled && $on && $gaming !== 'off');
+
+        $addresses = deviceAddresses($dev->address->getValue());
+        [$targets, $unseen] = deviceTargets($addresses, $lookup);
+        foreach ($decisions as $block => [$blocked, $reason]) {
+            if (!$blocked) {
+                continue;
+            }
+            $blockSets[$block] += array_fill_keys($targets, true);
+            /* Nothing of the device can be matched now: say so. While one of its
+               addresses is matched, a MAC that is not seen is no news - a device uses
+               one network at a time - so it is only listed, as 'unresolved'. */
+            if ($targets === [] && $unseen !== []) {
+                $decisions[$block][1] = $reason . ' (MAC not currently resolvable)';
+            }
+        }
+
+        $devices[] = [
+            'uuid' => $uuid,
+            'name' => $dev->name->getValue(),
+            'address' => implode(', ', $addresses),
+            /* with a MAC among them, the page and the widget show what they resolve to */
+            'is_mac' => array_filter($addresses, 'isMac') !== [],
+            'resolved' => implode(', ', $targets),
+            'unresolved' => $unseen,
+            'mode' => $dev->mode->getValue(),
+            'override' => $dev->override->getValue(),
+            'enabled' => $on,
+            'blocked' => $decisions['internet'][0],
+            'reason' => $decisions['internet'][1],
+            'messaging' => $messaging,
+            'messaging_blocked' => $decisions['messaging'][0],
+            'messaging_reason' => $decisions['messaging'][1],
+            'gaming' => $gaming,
+            'gaming_blocked' => $decisions['gaming'][0],
+            'gaming_reason' => $decisions['gaming'][1],
+        ];
+    }
+    return ['devices' => $devices, 'blocked' => $blockSets, 'in_use' => $inUse];
+}
+
+/**
  * MAC -> current IPv4 address(es).
  *
  * pf has no layer-2 matching, so a MAC can only ever be resolved to an address
@@ -402,87 +515,11 @@ function timeToMinutes(string $v): ?int
 
 /* ---- resolve every device ------------------------------------------------ */
 
-$devices = [];
-$blockSet = [];
-$msgBlockSet = [];
-$msgInUse = false;          /* the messaging objects are made on first use */
-$gameBlockSet = [];
-$gameInUse = false;         /* and so are the gaming objects */
-foreach ($mdl->devices->iterateItems() as $uuid => $dev) {
-    $schedule = deviceSchedule($dev);
-    list($blocked, $reason) = resolveDevice($dev, $enabled, $schedule);
-    [$mBlocked, $mReason] = messagingDecision(
-        $enabled,
-        $dev->enabled->isEqual('1'),
-        $dev->messaging->getValue(),
-        $schedule
-    );
-    $msgInUse = $msgInUse
-        || ($enabled && $dev->enabled->isEqual('1') && !$dev->messaging->isEqual('off'));
-    [$gBlocked, $gReason] = gamingDecision(
-        $enabled,
-        $dev->enabled->isEqual('1'),
-        $dev->gaming->getValue(),
-        $schedule
-    );
-    $gameInUse = $gameInUse
-        || ($enabled && $dev->enabled->isEqual('1') && !$dev->gaming->isEqual('off'));
-    $addr = trim($dev->address->getValue());
-
-    /* a MAC is an identity, not something pf can match - resolve it to whatever
-       address the device is using right now */
-    if (isMac($addr)) {
-        $targets = macToAddresses($addr);
-        if (empty($targets) && $blocked) {
-            $reason .= ' (MAC not currently resolvable)';
-        }
-        if (empty($targets) && $mBlocked) {
-            $mReason .= ' (MAC not currently resolvable)';
-        }
-        if (empty($targets) && $gBlocked) {
-            $gReason .= ' (MAC not currently resolvable)';
-        }
-    } else {
-        $targets = $addr === '' ? [] : [$addr];
-    }
-    /* in the form pf keeps, so the table diffs settle and core's state filter takes it */
-    $targets = array_map('canonicalTarget', $targets);
-    $resolved = implode(', ', $targets);
-
-    $devices[] = [
-        'uuid' => $uuid,
-        'name' => $dev->name->getValue(),
-        'address' => $addr,
-        'is_mac' => isMac($addr),
-        'resolved' => $resolved,
-        'mode' => $dev->mode->getValue(),
-        'override' => $dev->override->getValue(),
-        'enabled' => $dev->enabled->isEqual('1'),
-        'blocked' => $blocked,
-        'reason' => $reason,
-        'messaging' => $dev->messaging->getValue(),
-        'messaging_blocked' => $mBlocked,
-        'messaging_reason' => $mReason,
-        'gaming' => $dev->gaming->getValue(),
-        'gaming_blocked' => $gBlocked,
-        'gaming_reason' => $gReason,
-    ];
-    if ($blocked) {
-        foreach ($targets as $t) {
-            $blockSet[$t] = true;
-        }
-    }
-    if ($mBlocked) {
-        foreach ($targets as $t) {
-            $msgBlockSet[$t] = true;
-        }
-    }
-    if ($gBlocked) {
-        foreach ($targets as $t) {
-            $gameBlockSet[$t] = true;
-        }
-    }
-}
+$found = resolveDevices($mdl->devices->iterateItems(), $enabled, 'macToAddresses');
+$devices = $found['devices'];
+['internet' => $blockSet, 'messaging' => $msgBlockSet, 'gaming' => $gameBlockSet] = $found['blocked'];
+/* the messaging and gaming objects are made on first use */
+['messaging' => $msgInUse, 'gaming' => $gameInUse] = $found['in_use'];
 
 /* ---- status: report only ------------------------------------------------- */
 

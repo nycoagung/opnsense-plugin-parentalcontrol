@@ -65,7 +65,7 @@ test('a switch posts the override once, then shows the state the firewall report
     assert.equal(JSON.parse(calls[0].data).override, 'allow');
     assert.match(page['.pc-body'].html, /btn-success/);
     assert.match(page['.pc-body'].html, /override: allow/);
-    assert.equal(page['.pc-msg small'].text, '0 blocked via NoInternet');
+    assert.equal(page['.pc-msg small'].text, '0 addresses blocked via NoInternet');
     w.onWidgetClose();
 });
 
@@ -113,11 +113,11 @@ test('the status is read again once the background sync has had time, so the blo
         return s;
     };
     await w._setOverride('dev-1', 'block');
-    assert.equal(page['.pc-msg small'].text, '0 blocked via NoInternet');
+    assert.equal(page['.pc-msg small'].text, '0 addresses blocked via NoInternet');
     synced = true;
     await pause(30);
     assert.deepEqual(methods(), ['POST', 'GET', 'GET'], 'one more status read after the change');
-    assert.equal(page['.pc-msg small'].text, '1 blocked via NoInternet');
+    assert.equal(page['.pc-msg small'].text, '1 address blocked via NoInternet');
     w.onWidgetClose();
 });
 
@@ -137,4 +137,44 @@ test('the loading cover is taken down when the change and the refresh are done',
     assert.equal(w._n, 0);
     assert.equal(page['.pc-loading'].css.display, 'none');
     w.onWidgetClose();
+});
+
+// --- a device with several addresses --------------------------------------------
+const shownFor = async (device) => {
+    const w = fresh();
+    answer = async () => {
+        const s = status(false, 'none');
+        Object.assign(s.devices[0], device);
+        return s;
+    };
+    await w.refresh();
+    const [, title, line] = page['.pc-body'].html.match(/<td [^>]*title="([^"]*)">\s*<strong>.*?<small class="([^"]*">[^<]*)</s);
+    return { title, line };
+};
+
+test('several addresses without a MAC are all shown', async () => {
+    assert.deepEqual(await shownFor({ address: '192.0.2.10, 192.0.2.11', is_mac: false,
+                                      resolved: '192.0.2.10, 192.0.2.11', unresolved: [] }),
+        { title: '192.0.2.10, 192.0.2.11', line: 'text-muted">192.0.2.10, 192.0.2.11' });
+});
+
+test('with a MAC among them, the addresses matched now are shown and the whole list is the tooltip', async () => {
+    const address = '192.0.2.10, 00:00:5e:00:53:02';
+    assert.deepEqual(await shownFor({ address, is_mac: true, resolved: '192.0.2.10, 198.51.100.20', unresolved: [] }),
+        { title: address, line: 'text-muted">192.0.2.10, 198.51.100.20' });
+    assert.deepEqual(await shownFor({ address, is_mac: true, resolved: '192.0.2.10', unresolved: ['00:00:5e:00:53:02'] }),
+        { title: address, line: 'text-muted">192.0.2.10' });
+});
+
+test('a device whose MACs are all unseen is shown as unresolved', async () => {
+    const address = '00:00:5e:00:53:01, 00:00:5e:00:53:02';
+    assert.deepEqual(await shownFor({ address, is_mac: true, resolved: '', unresolved: address.split(', ') }),
+        { title: address, line: 'text-danger">unresolved' });
+});
+
+test('the count under the table is of addresses: one blocked device can have two', async () => {
+    const w = fresh();
+    answer = async () => ({ ...status(true, 'none'), in_alias: 2 });
+    await w.refresh();
+    assert.equal(page['.pc-msg small'].text, '2 addresses blocked via NoInternet');
 });
