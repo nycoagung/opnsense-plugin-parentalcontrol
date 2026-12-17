@@ -184,25 +184,34 @@ stays Always allowed, so the window steers only messaging, not the device's inte
 - [ ] Set Internet allowed from to `<window-start>` and until to a time after it,
       then press Apply. Within a minute after `<window-start>` the apps work again.
 
-### The widget's Messaging switch
+### The widget's choices
 
 On the dashboard, with the test device still set to "Blocked outside allowed hours"
-and inside its hours, press the button in its row. The switches open in a pop-up.
+and inside its hours, press the button in its row. Each of Internet, Messaging and
+Gaming has three choices in the pop-up, with a tick on the one that is set.
 
-- [ ] Switch Messaging off. Within a minute the apps are blocked, *Back to normal*
-      stands under its name, and its icon in the row is red. Right after the first
-      press ever it may say that the change is being applied, never that messaging is
-      not being blocked.
-- [ ] Switch it on again. The apps work, and *Back to normal* is gone.
-- [ ] Set Internet allowed until to a few minutes from now and press Apply. After that
-      time the apps are blocked: the off and on left nothing behind.
-- [ ] Switch Messaging on outside the hours. The apps work, and *Back to normal*
-      blocks them again.
-- [ ] Switch Internet off. The Messaging and Gaming switches are faded.
-- [ ] Switch it on again inside the hours, with Mode set to Scheduled. No *Back to
-      normal* is left, and the internet goes off when the hours end.
-- [ ] Switch it on after the hours. The pop-up says that it stays this way every day,
-      and it does, until *Back to normal*.
+- [ ] Under Messaging, press Blocked. Within a minute the apps are blocked, the tick
+      is on Blocked, and its icon in the row is red. Right after the first press ever
+      it may say that the change is being applied, never that messaging is not being
+      blocked. The device's dialog shows Messaging as Blocked.
+- [ ] Press Not blocked. The apps work.
+- [ ] Press Blocked outside allowed hours. The apps work. In the device's dialog set
+      Internet allowed until to a few minutes from now and press Apply. After that time
+      the apps are blocked.
+- [ ] Under Internet, press Blocked. The Messaging and Gaming choices are faded.
+- [ ] Inside the hours, press Blocked outside allowed hours under Internet. The
+      internet works, and goes off when the hours end.
+- [ ] After the hours, press Not blocked under Internet. The internet works, and still
+      does after the hours end the next day.
+- [ ] Set Override to Force allow in the device's dialog and press Apply. The pop-up's
+      tick is on Not blocked. Press Blocked outside allowed hours: Override is back to
+      No override.
+- [ ] On a phone, disconnect it from the network and press a choice. Within a
+      minute the bar at the bottom of the pop-up says that the change was not
+      confirmed. Connect it again.
+
+The choices changed the device's Mode. Before going on, press Not blocked under
+Internet, so that only messaging is blocked in the steps below.
 
 ## 10 Choosing apps
 
