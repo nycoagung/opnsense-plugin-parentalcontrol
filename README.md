@@ -4,9 +4,9 @@ Turn a device's internet access on or off, on a schedule or on demand. Two
 narrower switches block just a device's messaging apps, or just its live online
 games, and leave the rest of its internet alone.
 
-Adds **Firewall → Parental Control** and a dashboard widget with per-device
-switches. Blocked devices lose *internet only* — printers, media players, NAS
-and local dashboards keep working.
+Adds **Firewall → Parental Control** and a dashboard widget that shows each device and
+changes what is blocked for it. Blocked devices lose *internet only* — printers, media
+players, NAS and local dashboards keep working.
 
 ## How it enforces
 
@@ -95,16 +95,15 @@ Each device has a **Messaging** setting, separate from its internet mode:
   allowed from / until* fields
 
 The third follows those fields exactly as the internet schedule does, windows that
-cross midnight included, and keeps following them when *Override* is *Force
-allow*. Mode and Override steer only the internet switch and never change the
-messaging decision; *Messaging override*, which the widget's Messaging switch sets,
-wins over the setting (see Schedules). A device whose internet is blocked cannot use
-its messaging apps either, but the Status tab still shows the messaging decision as
-computed.
+cross midnight included, and keeps following them when *Override* is *Force allow*.
+Mode and Override steer only the internet switch and never change the messaging
+decision; *Messaging override* wins over the setting (see Schedules). A device whose
+internet is blocked cannot use its messaging apps either, but the Status tab still
+shows the messaging decision as computed.
 
 A device *uses messaging* when the plugin and the device are enabled and its
 Messaging setting is anything but Not blocked, whatever its schedule says at that
-moment, or its messaging is switched off on the widget. Until one does, nothing is
+moment, or its *Messaging override* is *Force block*. Until one does, nothing is
 looked up or downloaded and the messaging objects are not made.
 
 Which apps count is one list for every device: **Messaging apps to block** under
@@ -261,19 +260,18 @@ HH:MM". Behind it come any lookup, download or protected-range errors and, in re
 why messaging cannot be enforced at all: a reserved name taken by someone else's
 alias, a missing object, a messaging alias renamed by hand, or an unreadable data
 file. `configctl parentalcontrol status` carries the same under a `messaging` key,
-and per device `messaging`, `messaging_override`, `messaging_setting_blocks` (what
-the setting by itself decides now), `messaging_blocked` and `messaging_reason`. The
-dashboard widget reads the same status.
+and per device `messaging`, `messaging_override`, `messaging_blocked` and
+`messaging_reason`. The dashboard widget reads the same status.
 
 ## Blocking gaming
 
-Each device has a **Gaming** setting that works like Messaging: **Not blocked**,
-the default, also for devices saved by an earlier release; **Blocked**, always; or
-**Blocked outside allowed hours**, following the device's *Days* and *Internet
-allowed from / until* fields exactly as Messaging does, also when *Override* is
-*Force allow*. *Gaming override*, which the widget's Gaming switch sets, wins over
-it. A device *uses gaming* in the same sense as it uses messaging, and
-until one does, nothing is looked up and the gaming objects are not made.
+Each device has a **Gaming** setting that works like Messaging: **Not blocked**, the
+default, also for devices saved by an earlier release; **Blocked**, always; or
+**Blocked outside allowed hours**, following the device's *Days* and *Internet allowed
+from / until* fields exactly as Messaging does, also when *Override* is *Force allow*.
+*Gaming override* wins over it. A device *uses gaming* in the same sense as it uses
+messaging, and until one does, nothing is looked up and the gaming objects are not
+made.
 
 The firewall cannot see inside traffic, so the plugin blocks the kind of traffic
 real-time games send: their play goes over UDP to ports of their own, while
@@ -395,7 +393,7 @@ HH:MM", then how many games are switched on, with any errors behind it and, in
 red, why gaming cannot be enforced. The status JSON carries a `gaming` key, with
 what each game blocked at the last refresh (`games`, by the game's uuid) and the
 number switched on (`games_enabled`), and per device `gaming`, `gaming_override`,
-`gaming_setting_blocks`, `gaming_blocked` and `gaming_reason`.
+`gaming_blocked` and `gaming_reason`.
 
 ## Addressing a device
 
@@ -419,12 +417,12 @@ longer matches. Enter both, in any mix:
 
     192.0.2.10, 00:00:5e:00:53:02
 
-All of them follow the one device's schedule, messaging and gaming settings, and its
-switches on the widget. Each is matched by itself: a MAC that is not in use now does
-not hold back the others. Status shows the addresses being matched, and the MACs
-*not seen now*; only when none of a blocked device's addresses can be matched does
-its reason say so. An address the plugin was not given is not blocked, so a device
-that joins a network under an address not on its list has internet there.
+All of them follow the one device's schedule, messaging and gaming settings. Each is
+matched by itself: a MAC that is not in use now does not hold back the others. Status
+shows the addresses being matched, and the MACs *not seen now*; only when none of a
+blocked device's addresses can be matched does its reason say so. An address the
+plugin was not given is not blocked, so a device that joins a network under an address
+not on its list has internet there.
 
 A MAC is resolved to whatever address the device currently holds — from ARP
 first, falling back to DHCP leases. This is not layer-2 filtering: pf has no MAC
@@ -461,48 +459,54 @@ end crosses midnight.
 
 On the dashboard widget, each device's row has a button with three icons, for its
 internet, messaging and gaming: green while it works, red and struck through while it
-is blocked. The button opens a pop-up with an on/off switch for each, why it is on or
-off, and *Back to normal* under one that is overridden.
+is blocked. The button opens a pop-up with three choices for each:
 
-**Override** is separate from the schedule and wins over it. The widget's Internet
-switch writes the override, so flicking a device off does not edit its hours; *Back to
-normal* clears the override and hands the device back to its schedule. So does flicking
-the switch back to what the schedule gives at that moment: a device switched off and on
-again in the afternoon is still blocked when its allowed hours end. Flicked to anything
-else, the override stays until it is cleared: a device switched on after its hours is
-on the next night too, unless it is switched off again or handed back; the pop-up says
-so. Override steers only the internet: a device's Messaging and Gaming settings never
-look at it (see Blocking messaging).
+- **Not blocked**
+- **Blocked**, always
+- **Blocked outside allowed hours**, going by the device's *Days* and *Internet
+  allowed from / until*, which the pop-up shows
 
-Before 0.6.0, off and on again left *Force allow*, which lasts past the hours. The
-upgrade leaves every override as it is, so press *Back to normal* once on each device
-whose state says "override: allow" and that should follow its hours again.
+A choice is the device's own setting, the same one its dialog has: *Mode* for the
+internet (Always allowed, Always blocked, Scheduled), *Messaging* and *Gaming*. So it
+stays until another is chosen, and a device given *Not blocked* in the evening is on
+the next night too. It never changes the hours: choosing *Blocked outside allowed
+hours* again goes back to them. The line above the choices says whether it is blocked
+now, and why, and *Should be blocked* with the reason while that is not in force: an
+address of the device is not in the internet's block list yet, or the firewall cannot
+enforce the messaging or gaming block.
 
-**Messaging override** and **Gaming override** do the same for those two blocks, and
-the widget's Messaging and Gaming switches write them. A switch shows *On* while
-messaging or gaming works and *Off* while it is blocked, whether by the setting or by
-the switch; the line under its name says which. An override stays until the switch is
-flicked back or *Back to normal* is pressed, also past the device's hours. As with the
-Internet switch, flicking one back to what the setting gives at that moment clears the
-override. While a device's internet is off, the two switches are faded: they can be
-set, but change nothing until it is back. They show what was decided; when the
-firewall cannot enforce a block that is in use, the pop-up and the line under the
-table say why. The first use of a switch makes the block's aliases and rules, so for the first seconds
-after a press they say that the change is being applied. Switching messaging off also
-cuts the device's notifications, as the setting does. A narrow widget leaves out the
-State column; the pop-up says the same.
+While a device's internet is blocked, its messaging and gaming choices are faded: they
+can be set, but change nothing until it is back. When the firewall cannot enforce a
+messaging or gaming block that is in use, the pop-up and the line under the table say
+why. The first use of a block makes its aliases and rules, so for the first seconds
+after a press they say that the change is being applied. Blocking messaging also cuts
+the device's notifications. A narrow widget leaves out the State column; the pop-up
+says the same.
 
-A release before 0.6.0 does not know these two overrides: after going back to one, a
-device follows its Messaging and Gaming settings alone.
+**Override**, **Messaging override** and **Gaming override**, in the device's dialog,
+win over those settings and over the hours until they are set back to *No override*.
+Each steers only its own block: a device's Messaging and Gaming settings never look at
+Override (see Blocking messaging). The pop-up shows an override as the choice it
+amounts to, *Force allow* as *Not blocked* and *Force block* as *Blocked*, and pressing
+any choice clears it. The widget's switches set these before 0.7.0, and the upgrade
+leaves every one as it is. *Force allow* lasts past the hours, so on a device whose
+state says "override: allow" and that should follow its hours, press *Blocked outside
+allowed hours* once.
 
-A switch answers at once and shows the device's new state: the override is
-saved, and the sync that applies it runs in the background, so the block list
-follows a few seconds later, or within the minute when a sync is already running.
-The count under the table ("1 address blocked via NoInternet") is read from the block
-list, so it can lag for those seconds; the widget reads the status again 20
-seconds after a change, by when it has caught up. If the change gets no answer
-in time, or the firewall refuses it, the widget still shows what the firewall
-has, with a note saying the change was not confirmed or why it was refused.
+Reload a dashboard that was open during the upgrade to 0.7.0: the switches it still
+shows no longer work, and say that the change was refused or not confirmed. A release
+before 0.6.0 does not know *Messaging override* and *Gaming override*: after going
+back to one, a device follows its Messaging and Gaming settings alone.
+
+A press answers at once and shows the device's new state: the setting is saved, and
+the sync that applies it runs in the background, so the block list follows a few
+seconds later, or within the minute when a sync is already running. The count under
+the table ("1 address blocked via NoInternet") is read from the block list, so it can
+lag for those seconds; the widget reads the status again 20 seconds after a change, by
+when it has caught up. If the change gets no answer in time, or the firewall refuses
+it, the widget still shows what the firewall has, with a note saying the change was
+not confirmed or why it was refused, under the table and in the bar at the bottom of
+the pop-up.
 
 ## Why existing connections get dropped
 
@@ -699,7 +703,7 @@ leaving the plugin installed. It removes the same firewall objects and the cron 
 but not the files, the data directory or the marker. With the cron job gone nothing
 syncs by itself, and while the plugin is enabled the Status tab shows the schedule
 cron as not installed. The next sync somebody starts (Apply,
-`configctl parentalcontrol sync`, or a flip of the dashboard widget's switch) puts
+`configctl parentalcontrol sync`, or a choice pressed on the dashboard widget) puts
 the internet objects back, the cron job too while the plugin is enabled, the
 messaging objects once a device uses messaging, and the gaming objects once a
 device uses gaming. Two things to know about it:
@@ -840,7 +844,7 @@ or later (with its dom, ctype, filter and SimpleXML extensions), Python 3 and, f
 the widget, Node.js 22 or later (it loads the widget's ES module without a
 package.json):
 
-    php tests/ScheduleTest.php; php tests/AddressTest.php; php tests/MessagingTest.php; php tests/MessagingDataTest.php; php tests/MigrationTest.php; php tests/FirewallTest.php; php tests/GamingTest.php; php tests/GamingDataTest.php; php tests/GamesTest.php; php tests/OverrideTest.php; python3 -I tests/BuildMessagingDataTest.py; python3 -I tests/CheckGamingHostsTest.py; python3 -I tests/BuildFrontEndRangesTest.py; node --test tests/WidgetTest.mjs tests/PageTest.mjs
+    php tests/ScheduleTest.php; php tests/AddressTest.php; php tests/MessagingTest.php; php tests/MessagingDataTest.php; php tests/MigrationTest.php; php tests/FirewallTest.php; php tests/GamingTest.php; php tests/GamingDataTest.php; php tests/GamesTest.php; php tests/SetBlockTest.php; python3 -I tests/BuildMessagingDataTest.py; python3 -I tests/CheckGamingHostsTest.py; python3 -I tests/BuildFrontEndRangesTest.py; node --test tests/WidgetTest.mjs tests/PageTest.mjs
 
 Each prints a line per check and exits 1 when one fails. All pass, re-run on
 2026-12-17:
@@ -848,7 +852,7 @@ Each prints a line per check and exits 1 when one fails. All pass, re-run on
 | File | Checks | What it covers |
 |---|---|---|
 | `tests/ScheduleTest.php` | 19 | the schedule decision |
-| `tests/AddressTest.php` | 70 | a device's addresses: one or several read from the field, each once; what pf is given for them, with a MAC in use, not in use, or holding an address also entered; which of them the internet, messaging and gaming blocks and the status hold; each of the three overrides steering its own block alone, a block by override alone counting as in use, and what each setting gives by itself; and what the settings accept and refuse |
+| `tests/AddressTest.php` | 65 | a device's addresses: one or several read from the field, each once; what pf is given for them, with a MAC in use, not in use, or holding an address also entered; which of them the internet, messaging and gaming blocks and the status hold; each of the three overrides steering its own block alone, a block by override alone counting as in use, and the mode, override and hours in the status; and what the settings accept and refuse |
 | `tests/MessagingTest.php` | 183 | the messaging decision, its override included, the IPv4 helpers, the one check every range passes before a table, the order names are looked up in, which protected names count for the selected apps, the builders of the server list and its cache, the check of ranges for protected addresses, the choice of connections to drop, alias conflicts, and the scan of the configuration that uninstall relies on |
 | `tests/GamingTest.php` | 55 | the gaming decision, its override included, the UDP port alias as the complement of the safe-list, the firewall's own addresses, the destinations never treated as gaming, when no device may be denied gaming (a renamed or missing object, an incomplete never-blocked table), which DNS answers of a game host may be blocked, the plain and proxy game hosts and which answers of each count, the game-servers table from the game list, the choice of connections to drop, the markers and the gaming alias names |
 | `tests/GamingDataTest.php` | 27 | `gaming.json`: the safe-list and the game TCP ports as designed, ordered and disjoint, no port other services need, none of the ports left off on purpose, the game hosts, the one proxy host and its proxy suffix, the publisher domains, every range public and clear of the shared CDNs, the shared hosting domains, the shared front ends (the documented ones pinned, Google's generated) and every front-end range public, the shipped games' current addresses left blockable by every guard, every shipped game passing the checks a saved game must pass and fitting its settings fields; and the settings model's Gaming field, alias-name rule and game fields |
@@ -857,9 +861,9 @@ Each prints a line per check and exits 1 when one fails. All pass, re-run on
 | `tests/MessagingDataTest.php` | 45 | `messaging.json`: no private range or shared-CDN range in it, no address in two apps' ranges, the servers of WhatsApp and Facebook & Instagram at Meta's sites, no blocked range reaching into special-purpose space, a host name for every app, a protected name listed by an app only when that app owns it, the owners, the apps' fallback, gateway and message-connection names, Telegram's extra range, Viber's, KakaoTalk's and LINE's ranges (no wider than /8, clear of the shared CDNs and the notification ranges), the Facebook & Instagram list, the notification ranges and names and the protected Facebook and Instagram names pinned, and its agreement with the settings model, which selects every app by default |
 | `tests/MigrationTest.php` | 8 | the settings migrations: to 1.2.0, a saved selection gains the new apps and an empty one stays empty; to 1.4.0, the game list is offered every shipped game, found beside the scripts |
 | `tests/FirewallTest.php` | 10 | loading a pf table: entries checked and put in pf's own form first, one pfctl call for the additions and one for the deletions, a failed call reported, and configd for each address only for a small change |
-| `tests/OverrideTest.php` | 13 | the widget's switches on the server: an override is saved and its sync started in the background, for each value and for each of the three switches, the internet's when none is named; config.xml held before the settings are read; a GET, an unknown value, switch or device, or a list of switches, refused with nothing saved or synced |
+| `tests/SetBlockTest.php` | 19 | the widget's choices on the server: each of the three, for the internet, messaging and gaming, saved as the device's own setting with that override cleared and nothing else of the device touched, and its sync started in the background; config.xml held before the settings are read; a GET, an unknown or missing choice, switch or device, a list of either, or another block's word, and settings that do not validate, refused with nothing saved or synced |
 | `tests/PageTest.mjs` | 8 | the settings page's address suggestions, for a first and a later address and as Firefox and Safari match them, and the addresses on the Status tab |
-| `tests/WidgetTest.mjs` | 26 | the address shown for a device with several, the count, and the row's button, which shows the three states and opens the pop-up; the pop-up's switches: one for the internet, messaging and gaming each, with its own state, reason, override and *Back to normal*; the pop-up showing a change, what went wrong with one, and closing with the widget or when its device is gone; what pressing each switch sends, also when the hours began or ended since the status was read, over every setting, inside and outside the hours; the two faded while the internet is off; a block that cannot be enforced named, but not while a press is being applied; a narrow widget leaving out the State column; the override posted once and the firewall's state shown after it; the state shown even when the change gets no answer in time or is refused, with a note saying which; no claim to show the firewall's state when the status cannot be read either; one more status read after a change, so the block count catches up, cancelled when the widget closes; the loading cover taken down afterwards |
+| `tests/WidgetTest.mjs` | 24 | the address shown for a device with several, the count, and the row's button, which shows the three states and opens the pop-up; the pop-up's three choices for the internet, messaging and gaming each, with how each is now and why; the choice that applies marked, for every setting and override and for a damaged setting; a device the block list lacks not called blocked; what pressing each choice sends; the allowed hours shown before the choices; the pop-up showing a change, what went wrong with one, in the bar that does not scroll, keeping the focus without scrolling back to it, and closing with the widget or when its device is gone; messaging and gaming faded while the internet is blocked; a block that cannot be enforced named, but not while a press is being applied; a narrow widget leaving out the State column; a choice posted once and the firewall's state shown after it; the state shown even when the change gets no answer in time or is refused, with a note saying which; no claim to show the firewall's state when the status cannot be read either; one more status read after a change, so the block count catches up, cancelled when the widget closes; the loading cover taken down afterwards |
 | `tests/BuildMessagingDataTest.py` | 41 | which part of Microsoft's list the data generator turns into ranges, how it builds the apps' ranges from RIPEstat and ARIN and from Meta's per-site server names and checks them, that it stops behind a filtering or failing resolver and on a per-site list that shrank, that no address is in two apps' ranges, and its check of the protected names' owners |
 | `tests/BuildFrontEndRangesTest.py` | 4 | how the front-end tool takes Google's front ends: every range Google uses less the ranges its cloud customers get, adjacent ranges collapsed, nothing left when the cloud ranges cover everything, IPv6 and other keys ignored |
 
@@ -895,20 +899,30 @@ settings page, 7 of the settings model and 5 of the widget. For the messaging an
 gaming switches, 80 were all caught: 48 of the widget, 18 of `sync.php`, 7 of the
 settings API, 6 of the library and 1 of the settings model; six of them, the holds on
 config.xml and the status's check of the never-blocked table, only by running
-`sync.php` as a whole (below), which is not among these tests.
+`sync.php` as a whole (below), which is not among these tests. For the three choices
+that replaced the switches, 71 were tried: 51 of the widget, 14 of the settings API and
+6 of `sync.php`. One, an override missing from the status, was missed at first, and the
+check added for it catches it.
 
-**The messaging and gaming switches (0.6.0)** have not been tried on a live firewall
-yet. On 2026-12-17 `sync.php` was run as a whole over OPNsense core 26.7.7's own model
-classes, with pf, configd and the ARP table stood in, from settings saved by 0.5.0:
-each switch put a device in its own block table alone and took it out again, also over
-a setting of Blocked, and the first use of a switch made the block's aliases and
-rules. A switch pressed while a sync was making those was lost at first; with
-config.xml held meanwhile it was kept, at each of five moments tried. Core's own
-upgrade code took the settings to the new version with no override set. The widget was
-drawn in headless Chrome with core's styles, dashboard grid and pop-up, at 9 widths
-from 135 to 551 pixels, and its pop-up in windows from 320 pixels wide: no button
-covered another or ran past the edge. Pressing each switch there sent what it should,
-and the pop-up and the row behind it showed the new state.
+**The widget's three choices (0.7.0)** have not been tried on a live firewall yet. On
+2026-12-17 the call behind them and `sync.php` were run as a whole over OPNsense core
+26.7.7's own controller, model and configuration classes, with pf, configd, the ARP
+table and the signed-in session stood in: each choice put the device in that block's
+table, or took it out, inside and outside its hours; it was saved as the device's
+setting, the hours and the other device untouched; and an override left by a switch of
+0.6.0 won until a choice was pressed, which cleared it. A press made while a sync was
+making the block's aliases, rules or cron job was kept, at each of five moments tried.
+The widget was drawn in headless Chrome with core's styles, dashboard grid and pop-up,
+the pop-up in windows from 320 pixels wide: no button covered another or ran past the
+edge. In six phone sizes, one of them on its side, a note about a failed change and
+the allowed hours were in view, and a status read moved nothing. Pressing choices
+there sent what it should, and the pop-up and the row behind it showed the new state.
+
+**The messaging and gaming overrides (0.6.0)** were run the same way on 2026-12-17, from
+settings saved by 0.5.0: each put a device in its own block table alone and took it out
+again, also over a setting of Blocked. Core's own upgrade code took the settings to the
+new version with no override set. On a live firewall that day, one press of 0.6.0's
+Gaming switch put both of a device's addresses in the gaming block table.
 
 **Several addresses (0.5.0)** have not been tried on a live firewall yet. On
 2026-12-16 `sync.php` was run as a whole over OPNsense core 26.7.7's own model

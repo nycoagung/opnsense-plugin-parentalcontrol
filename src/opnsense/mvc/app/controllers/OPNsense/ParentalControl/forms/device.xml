@@ -21,19 +21,19 @@
         <id>device.mode</id>
         <label>Mode</label>
         <type>dropdown</type>
-        <help>Always allowed, always blocked, or allowed only during the hours below.</help>
+        <help>Always allowed, always blocked, or allowed only during the hours below. The dashboard widget's choices for Internet set this.</help>
     </field>
     <field>
         <id>device.messaging</id>
         <label>Messaging</label>
         <type>dropdown</type>
-        <help>Block the messaging apps chosen under Settings. While messaging is blocked this device also receives no notifications from any app, including iMessage and incoming FaceTime calls, until the block lifts. 'Blocked outside allowed hours' follows the Days and Internet allowed fields below, even when Override is set to Force allow.</help>
+        <help>Block the messaging apps chosen under Settings. While messaging is blocked this device also receives no notifications from any app, including iMessage and incoming FaceTime calls, until the block lifts. 'Blocked outside allowed hours' follows the Days and Internet allowed fields below, even when Override is set to Force allow. The dashboard widget's choices for Messaging set this.</help>
     </field>
     <field>
         <id>device.gaming</id>
         <label>Gaming</label>
         <type>dropdown</type>
-        <help>Blocks live online games. Calls, Wi-Fi Calling, web, video and app downloads keep working. Browser games, consoles and mobile data are not covered. 'Blocked outside allowed hours' follows the Days and Internet allowed fields below, even when Override is set to Force allow.</help>
+        <help>Blocks live online games. Calls, Wi-Fi Calling, web, video and app downloads keep working. Browser games, consoles and mobile data are not covered. 'Blocked outside allowed hours' follows the Days and Internet allowed fields below, even when Override is set to Force allow. The dashboard widget's choices for Gaming set this.</help>
     </field>
     <field>
         <id>device.weekdays</id>
@@ -58,19 +58,19 @@
         <id>device.override</id>
         <label>Override</label>
         <type>dropdown</type>
-        <help>Force the device allowed or blocked, ignoring the schedule, until this is set back to No override. The dashboard widget's Internet switch sets this.</help>
+        <help>Force the device allowed or blocked, ignoring the schedule, until this is set back to No override. Choosing one of the three options for Internet on the dashboard widget clears this.</help>
     </field>
     <field>
         <id>device.messaging_override</id>
         <label>Messaging override</label>
         <type>dropdown</type>
-        <help>Allow or block messaging, ignoring the Messaging setting above, until this is set back to No override. Blocking also stops every notification on the device, including iMessage and incoming FaceTime calls. The dashboard widget's Messaging switch sets this.</help>
+        <help>Allow or block messaging, ignoring the Messaging setting above, until this is set back to No override. Blocking also stops every notification on the device, including iMessage and incoming FaceTime calls. Choosing one of the three options for Messaging on the dashboard widget clears this.</help>
     </field>
     <field>
         <id>device.gaming_override</id>
         <label>Gaming override</label>
         <type>dropdown</type>
-        <help>Allow or block gaming, ignoring the Gaming setting above, until this is set back to No override. The dashboard widget's Gaming switch sets this.</help>
+        <help>Allow or block gaming, ignoring the Gaming setting above, until this is set back to No override. Choosing one of the three options for Gaming on the dashboard widget clears this.</help>
     </field>
     <field>
         <id>device.description</id>

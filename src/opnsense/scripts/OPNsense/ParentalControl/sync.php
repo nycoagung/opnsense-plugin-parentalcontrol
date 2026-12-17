@@ -120,7 +120,7 @@ $backend = new Backend();
    goes to the system log too, since configd, which runs the cron job and Apply,
    discards a script's output. If the save fails, this run blocks what the settings
    hold. config.xml is held from reading the settings again until they are saved, or
-   a switch pressed on the widget meanwhile would be undone. */
+   a choice made on the widget meanwhile would be undone. */
 if ($mode !== 'status') {
     $shipped = shippedServers(GAME_DATA_FILE);
     $offer = $mdl->addShippedGames($shipped);
@@ -159,10 +159,9 @@ $msgApps = array_values(array_filter(explode(',', $mdl->general->messaging_apps-
  * Resolve one device to blocked/allowed plus a human reason.
  *
  * @param array{bool, string} $schedule deviceSchedule() for this device
- * @param string $override its override, or 'none' for what Mode and the hours give
  * @return array{bool, string} [blocked, reason]
  */
-function resolveDevice(BaseField $dev, bool $enabled, array $schedule, string $override): array
+function resolveDevice(BaseField $dev, bool $enabled, array $schedule): array
 {
     if (!$enabled) {
         return [false, 'plugin disabled'];
@@ -170,10 +169,10 @@ function resolveDevice(BaseField $dev, bool $enabled, array $schedule, string $o
     if (!$dev->enabled->isEqual('1')) {
         return [false, 'device disabled'];
     }
-    if ($override === 'allow') {
+    if ($dev->override->isEqual('allow')) {
         return [false, 'override: allow'];
     }
-    if ($override === 'block') {
+    if ($dev->override->isEqual('block')) {
         return [true, 'override: block'];
     }
     if ($dev->mode->isEqual('allow')) {
@@ -274,23 +273,17 @@ function resolveDevices(iterable $items, bool $enabled, callable $lookup): array
     $inUse = ['messaging' => false, 'gaming' => false];
     foreach ($items as $uuid => $dev) {
         $on = $dev->enabled->isEqual('1');
-        $override = $dev->override->getValue();
         $messaging = $dev->messaging->getValue();
         $gaming = $dev->gaming->getValue();
         $messagingOverride = $dev->messaging_override->getValue();
         $gamingOverride = $dev->gaming_override->getValue();
         $schedule = deviceSchedule($dev);
         $decisions = [
-            'internet' => resolveDevice($dev, $enabled, $schedule, $override),
+            'internet' => resolveDevice($dev, $enabled, $schedule),
             'messaging' => messagingDecision($enabled, $on, $messaging, $schedule, $messagingOverride),
             'gaming' => gamingDecision($enabled, $on, $gaming, $schedule, $gamingOverride),
         ];
-        /* what the settings give by themselves now: a switch pressed back to that needs
-           no override, and one left behind would win over the hours later */
-        $internetAlone = resolveDevice($dev, $enabled, $schedule, 'none')[0];
-        $messagingAlone = messagingDecision($enabled, $on, $messaging, $schedule)[0];
-        $gamingAlone = gamingDecision($enabled, $on, $gaming, $schedule)[0];
-        /* by its setting, or by its switch alone: that too needs the server lists */
+        /* by its setting, or by its override alone: that too needs the server lists */
         $inUse['messaging'] = $inUse['messaging']
             || ($enabled && $on && ($messaging !== 'off' || $messagingOverride === 'block'));
         $inUse['gaming'] = $inUse['gaming']
@@ -320,19 +313,19 @@ function resolveDevices(iterable $items, bool $enabled, callable $lookup): array
             'resolved' => implode(', ', $targets),
             'unresolved' => $unseen,
             'mode' => $dev->mode->getValue(),
-            'override' => $override,
-            'setting_blocks' => $internetAlone,
+            'weekdays' => $dev->weekdays->getValue(),
+            'allow_from' => $dev->allow_from->getValue(),
+            'allow_to' => $dev->allow_to->getValue(),
+            'override' => $dev->override->getValue(),
             'enabled' => $on,
             'blocked' => $decisions['internet'][0],
             'reason' => $decisions['internet'][1],
             'messaging' => $messaging,
             'messaging_override' => $messagingOverride,
-            'messaging_setting_blocks' => $messagingAlone,
             'messaging_blocked' => $decisions['messaging'][0],
             'messaging_reason' => $decisions['messaging'][1],
             'gaming' => $gaming,
             'gaming_override' => $gamingOverride,
-            'gaming_setting_blocks' => $gamingAlone,
             'gaming_blocked' => $decisions['gaming'][0],
             'gaming_reason' => $decisions['gaming'][1],
         ];
@@ -723,8 +716,8 @@ ensureCronJob($backend, $enabled);
 
 /* ---- make sure the alias and rule exist ---------------------------------- */
 
-/* Held from here until the last object is made, and read again first: a switch
-   pressed on the widget meanwhile saves an override, and saving the configuration as
+/* Held from here until the last object is made, and read again first: a choice
+   made on the widget meanwhile saves a setting, and saving the configuration as
    this run read it earlier would undo that. core's save() lets go of it, so every
    save below takes it back (saveModel()'s $hold). It also waits here for whoever
    holds it, every run; core's own holders are done within a moment. */

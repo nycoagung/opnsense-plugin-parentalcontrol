@@ -58,7 +58,7 @@ function categoryDecision(
  * Should this device be denied messaging right now? categoryDecision() for messaging.
  *
  * @param array{bool, string} $schedule scheduleDecision() for this device
- * @param string $override its messaging switch: none, allow or block
+ * @param string $override its messaging override: none, allow or block
  * @return array{bool, string} [blocked, reason]
  */
 function messagingDecision(

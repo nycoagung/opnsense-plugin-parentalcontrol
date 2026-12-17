@@ -1,10 +1,10 @@
 Turn a device's internet access on or off, on a schedule or on demand.
 
-Adds a settings page under Firewall and a dashboard widget with per-device
-toggles. Enforcement is one firewall rule against one externally managed alias
-for the internet, two rules and two such aliases for messaging, and three rules
-and three such aliases for gaming, so switching a device takes effect immediately
-without a ruleset reload.
+Adds a settings page under Firewall and a dashboard widget that shows each
+device and changes what is blocked for it. Enforcement is one firewall rule
+against one externally managed alias for the internet, two rules and two such
+aliases for messaging, and three rules and three such aliases for gaming, so
+switching a device takes effect immediately without a ruleset reload.
 
 Blocked devices lose internet only - local services such as printers, media
 players and dashboards keep working.
@@ -28,6 +28,27 @@ WWW: https://github.com/nycoagung/opnsense-plugin-parentalcontrol
 
 Plugin Changelog
 ----------------
+
+0.7.0
+
+* The widget's pop-up has three choices for the internet, messaging and gaming
+  each, instead of an on/off switch: Not blocked, Blocked, or Blocked outside
+  allowed hours
+* A choice is the device's own setting (Mode, Messaging or Gaming), the same as in
+  its dialog. It stays until another is chosen, and it clears that override, since
+  an override would win over it. Back to normal is gone: choose Blocked outside
+  allowed hours instead
+* An override that an earlier release's switch left is kept, and shown as the choice
+  it amounts to. One that says "override: allow" still lasts past the allowed hours
+  until a choice is pressed
+* The pop-up says how each is now, and shows the device's allowed hours. It says
+  "Should be blocked" while the block is not in force, with the reason
+* The API call the old switches made, settings/setOverride/<uuid>, is gone. Scripts
+  can call settings/setBlock/<uuid> instead, with `switch` (internet, messaging or
+  gaming) and `setting` (allow, block or schedule for the internet; off, on or
+  schedule for messaging and gaming)
+* Reload a dashboard that was open during the update: until then its switches no
+  longer work, and say that the change was refused or not confirmed
 
 0.6.0
 

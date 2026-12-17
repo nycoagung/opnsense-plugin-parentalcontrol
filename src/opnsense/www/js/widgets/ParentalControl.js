@@ -2,14 +2,12 @@
  * ParentalControl.js - OPNsense dashboard widget
  *
  * One row per configured device, with a button that shows whether its internet,
- * messaging and gaming are on, and opens a pop-up with a switch for each.
+ * messaging and gaming are blocked, and opens a pop-up with three choices for each:
+ * not blocked, blocked, or blocked outside the device's allowed hours.
  *
- * Each switch writes an *override* of its own, it does not edit the device's
- * settings. Flicking one off blocks the device until you flick it back or press
- * "Back to normal", which clears the override and returns the device to its configured
- * hours or setting. Flicking it back to what those give at that moment clears the
- * override too. Keeping "right now" and "normally" as separate concepts is
- * what stops a quick toggle silently destroying someone's schedule.
+ * A choice is the device's own setting, the same as in its dialog, so it stays until
+ * another is chosen. The hours are never changed here: the third choice goes back to
+ * them. Choosing also clears an override, which would win over the setting.
  *
  * Device state is never computed here. It comes from the same sync script the
  * cron run and the settings page use, so the widget cannot disagree with what
@@ -19,10 +17,18 @@
  */
 
 const CLIP = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
+// What each of a device's blocks can be set to: these, saved as its values in this order.
+// The chosen one's text is dark, as in core's dark theme: white on these is hard to read.
+const CHOICES = [
+    { label: 'Not blocked', look: 'btn-success' },
+    { label: 'Blocked', look: 'btn-danger' },
+    { label: 'Blocked outside allowed hours', look: 'btn-info' },
+];
+// `other` is the choice that sync.php takes any other, damaged value for.
 const SWITCHES = {
-    internet: { label: 'Internet', icon: 'fa-globe' },
-    messaging: { label: 'Messaging', icon: 'fa-comment' },
-    gaming: { label: 'Gaming', icon: 'fa-gamepad' },
+    internet: { label: 'Internet', icon: 'fa-globe', field: 'mode', values: ['allow', 'block', 'schedule'], other: 2 },
+    messaging: { label: 'Messaging', icon: 'fa-comment', field: 'messaging', values: ['off', 'on', 'schedule'], other: 1 },
+    gaming: { label: 'Gaming', icon: 'fa-gamepad', field: 'gaming', values: ['off', 'on', 'schedule'], other: 1 },
 };
 // Covers what a request is about to change: the table, and the pop-up.
 const COVER = `<div class="pc-loading" style="display:none;position:absolute;top:0;left:0;right:0;bottom:0;
@@ -41,9 +47,9 @@ export default class ParentalControl extends BaseWidget {
         this.followUpMs = 20000;    // a sync looking up the messaging and gaming servers takes 7-17 s
         this.rows = [];
         this.status = {};
-        this.dialog = null;         // the open pop-up, and whose switches it shows
+        this.dialog = null;         // the open pop-up, and whose choices it shows
         this.shownUuid = null;
-        this.applying = new Set();  // the switches pressed since the last follow-up read
+        this.applying = new Set();  // what was changed since the last follow-up read
     }
 
     getGridOptions() { return { sizeToContent: 650 }; }
@@ -57,7 +63,7 @@ export default class ParentalControl extends BaseWidget {
                 <thead><tr>
                     <th style="${CLIP}text-align:left;">Device</th>
                     <th class="pc-state" style="${CLIP}text-align:left;width:33%;">State</th>
-                    <th style="${CLIP}text-align:right;width:90px;">Switches</th>
+                    <th style="${CLIP}text-align:right;width:90px;">Blocking</th>
                 </tr></thead>
                 <tbody class="pc-body"></tbody>
             </table>
@@ -96,48 +102,26 @@ export default class ParentalControl extends BaseWidget {
         $(document).off('.parentalcontrol');
 
         $(document).on('click.parentalcontrol', '.pc-open', function () { self._openDialog($(this).attr('data-uuid')); });
-        $(document).on('click.parentalcontrol', '.pc-toggle', async function () {
-            await self._press($(this).data('uuid'), $(this).attr('data-switch'), $(this).attr('data-want'));
-        });
-        $(document).on('click.parentalcontrol', '.pc-auto', async function () {
-            await self._setOverride($(this).data('uuid'), 'none', $(this).attr('data-switch'));
+        $(document).on('click.parentalcontrol', '.pc-choice', async function () {
+            await self._choose($(this).data('uuid'), $(this).attr('data-switch'), $(this).attr('data-setting'));
         });
 
         await this.refresh();
     }
 
-    // What to save for one of a device's switches to be as asked ('allow' or 'block').
-    // Where the device's hours or setting give just that by themselves now, its
-    // override is cleared instead: one left behind by an off and on during the day
-    // would go on winning when the allowed hours end, or the setting is changed.
-    _valueFor(uuid, name, want) {
-        const d = this.rows.find((row) => row.uuid === uuid);
-        return d && this._state(d, name).settingBlocks === (want === 'block') ? 'none' : want;
-    }
-
-    // The hours can have begun or ended since the status the switch shows was read, up
-    // to a minute ago, or longer in a tab that was asleep. The status read after the
-    // change tells, and then the other value is the one that does what was asked.
-    async _press(uuid, name, want) {
-        const value = this._valueFor(uuid, name, want);
-        if (!await this._setOverride(uuid, value, name)) return;
-        const now = this._valueFor(uuid, name, want);
-        if (now !== value) await this._setOverride(uuid, now, name);
-    }
-
-    // True when the change was saved and the status read after it. That is read
-    // whatever the change request did: a request that gets no
-    // answer in time may still have been applied, and the switch must show what the
-    // firewall has, not what it had. The override is applied by a sync running in
+    // The status is read whatever the change request did: a request that gets no
+    // answer in time may still have been applied, and the pop-up must show what the
+    // firewall has, not what it had. The change is applied by a sync running in
     // the background, so the status is read once more when that has had time, for
     // the block count under the table to catch up.
-    async _setOverride(uuid, value, name = 'internet') {
+    async _choose(uuid, name, setting) {
         this._busy(true);
-        if (!this._trouble(this.status, name)) this.applying.add(name);     // else it was there before
+        const before = this.rows.find((row) => row.uuid === uuid);
+        if (!this._trouble(this.status, name, before)) this.applying.add(name);     // else it was there before
         let note = '';
         try {
-            const res = await this.ajaxCall(`/api/parentalcontrol/settings/setOverride/${uuid}`,
-                                            JSON.stringify({ switch: name, override: value }), 'POST');
+            const res = await this.ajaxCall(`/api/parentalcontrol/settings/setBlock/${uuid}`,
+                                            JSON.stringify({ switch: name, setting }), 'POST');
             if (!res || res.result !== 'saved') {
                 note = 'The change was refused' + (res && res.message ? `: ${res.message}` : '');
             }
@@ -158,7 +142,6 @@ export default class ParentalControl extends BaseWidget {
             this.applying.clear();
             this.refresh();
         }, this.followUpMs);
-        return shown && !note;
     }
 
     async onWidgetTick() { await this.refresh(); }
@@ -184,28 +167,41 @@ export default class ParentalControl extends BaseWidget {
         } finally { this._busy(false); }
     }
 
-    // The values of one of a device's switches. Messaging and gaming change nothing
-    // while the device's internet is off.
+    // One of a device's blocks: whether it blocks now and why, and which choice applies.
+    // An override, from the device's dialog or an earlier release, is the same as one of
+    // the first two. Messaging and gaming change nothing while the internet is blocked.
     _state(d, name) {
         const key = name === 'internet' ? '' : `${name}_`;
-        return { blocked: d[`${key}blocked`], override: d[`${key}override`], reason: d[`${key}reason`],
-                 settingBlocks: d[`${key}setting_blocks`], idle: name !== 'internet' && d.blocked };
+        const { field, values, other } = SWITCHES[name];
+        const set = values.indexOf(d[field]);
+        return { blocked: d[`${key}blocked`], reason: d[`${key}reason`], idle: name !== 'internet' && d.blocked,
+                 chosen: { allow: 0, block: 1 }[d[`${key}override`]] ?? (set < 0 ? other : set) };
     }
 
-    // Why messaging or gaming is not being blocked though a device is to be, or ''. The
-    // first use of a switch makes its aliases and rules in the background, so right
-    // after a press they are still to come.
-    _trouble(data, name) {
+    // Why what is to be blocked is not, or ''. The internet: this device has an address
+    // the block list lacks. Messaging and gaming: nothing can enforce them, on any device.
+    // A sync in the background fills the list, and makes their aliases and rules at the
+    // first use, so right after a change that is still to come.
+    _trouble(data, name, d) {
         const block = data[name];
-        if (!block || !block.in_use || !block.error) return '';
-        return this.applying.has(name) ? 'the change is being applied' : `not being blocked: ${block.error}`;
+        let why = '';
+        if (name === 'internet') {
+            // `resolved` is in the form pf lists addresses in
+            const lacks = (address) => !data.alias_entries.includes(address);
+            if (d && d.blocked && d.resolved && data.alias_entries && d.resolved.split(', ').some(lacks)) {
+                why = 'not in the block list yet';
+            }
+        } else if (block && block.in_use && block.error) {
+            why = `not being blocked: ${block.error}`;
+        }
+        return why && this.applying.has(name) ? 'the change is being applied' : why;
     }
 
-    // The row's button: three states at a glance, and the way to the switches. What is
-    // off is struck through as well as red.
+    // The row's button: three states at a glance, and the way to the choices. What is
+    // blocked is struck through as well as red.
     _opener(d) {
         const states = Object.keys(SWITCHES).map((name) => [name, this._state(d, name)]);
-        const title = `${states.map(([name, s]) => `${name} ${s.blocked ? 'off' : 'on'}`).join(', ')} - change`;
+        const title = `${states.map(([name, s]) => `${name} ${s.blocked ? 'blocked' : 'allowed'}`).join(', ')} - change`;
         const text = this._esc(title.charAt(0).toUpperCase() + title.slice(1));
         return `<button type="button" class="btn btn-xs btn-default pc-open" data-uuid="${this._esc(d.uuid)}"
                  title="${text}" aria-label="${text}">
@@ -215,32 +211,38 @@ export default class ParentalControl extends BaseWidget {
                      }</span>`).join(' ')}</button>`;
     }
 
-    // One switch in the pop-up, with a button that clears its override while it has one.
-    _switch(d, name) {
-        const { blocked, override, reason, idle } = this._state(d, name);
-        // The switch shows the CURRENT state, so clicking it asks for the opposite.
-        const want = blocked ? 'allow' : 'block';
-        const at = `data-uuid="${this._esc(d.uuid)}" data-switch="${name}"`;
-        const trouble = blocked ? this._trouble(this.status, name) : '';
-        const back = !override || override === 'none' ? '' : `<small>Stays this way every day until you change it.</small><br/>
-                 <button type="button" class="btn btn-xs btn-default pc-auto" ${at}
-                 style="margin-top:4px;" title="Clear override, follow the ${name === 'internet' ? 'schedule' : `${name} setting`}">
-                 <i class="fa fa-clock-o fa-fw"></i> Back to normal</button>`;
-        // the switch stands alone at the right at any width, so a thumb meets no other button
-        return `<div style="display:flex;align-items:center;padding:10px 0;border-bottom:1px solid rgba(127,127,127,0.2);">
-            <i class="fa ${SWITCHES[name].icon} fa-fw fa-lg"></i>
-            <div style="flex:1;min-width:0;padding:0 12px;text-align:left;word-break:normal;overflow-wrap:anywhere;">
-                <strong>${SWITCHES[name].label}</strong><br/>
-                <small class="text-muted">${this._esc(reason)}${idle ? ' - no effect while the internet is off' : ''}</small>
-                ${trouble ? `<br/><small class="${this.applying.has(name) ? 'text-muted' : 'text-danger'}">${this._esc(trouble)}</small>` : ''}
-                ${back ? `<br/>${back}` : ''}</div>
-            <button type="button" role="switch" aria-label="${SWITCHES[name].label}" aria-checked="${!blocked}"
-                 class="btn btn-sm pc-toggle ${blocked ? 'btn-danger' : 'btn-success'}" ${at} data-want="${want}"
-                 title="${blocked ? 'Allow' : 'Block'} ${name}" style="min-width:64px;${idle ? 'opacity:0.5;' : ''}">
-                 <i class="fa fa-power-off fa-fw"></i> ${blocked ? 'Off' : 'On'}</button></div>`;
+    // One block in the pop-up: how it is now and why, and its three choices, side by side
+    // where they fit.
+    _block(d, name) {
+        const { blocked, reason, idle, chosen } = this._state(d, name);
+        const { label, icon, values } = SWITCHES[name];
+        const trouble = blocked ? this._trouble(this.status, name, d) : '';
+        const now = idle ? 'No effect now - the internet is blocked'
+            : `${!blocked ? 'Allowed now' : trouble ? 'Should be blocked' : 'Blocked now'} - ${this._esc(reason)}`;
+        return `<div style="padding:10px 0;border-bottom:1px solid rgba(127,127,127,0.2);text-align:left;word-break:normal;overflow-wrap:anywhere;">
+            <i class="fa ${icon} fa-fw fa-lg"></i> <strong>${label}</strong><br/>
+            <small class="text-muted">${now}</small>
+            ${trouble ? `<br/><small class="${this.applying.has(name) ? 'text-muted' : 'text-danger'}">${this._esc(trouble)}</small>` : ''}
+            <div role="group" aria-label="${label}" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;${idle ? 'opacity:0.6;' : ''}">
+                ${CHOICES.map((c, i) => `<button type="button" class="btn btn-sm pc-choice ${i === chosen ? c.look : 'btn-default'}"
+                    aria-pressed="${i === chosen}" data-uuid="${this._esc(d.uuid)}" data-switch="${name}" data-setting="${values[i]}"
+                    style="margin:0;white-space:normal;${i === chosen ? 'color:#101218;' : ''}">${i === chosen ? '<i class="fa fa-check fa-fw"></i> ' : ''}${c.label}</button>`).join('')}
+            </div></div>`;
     }
 
-    _switches(d) { return Object.keys(SWITCHES).map((name) => this._switch(d, name)).join(''); }
+    // The hours the third choice goes by; equal times mean all day, on any day, and times
+    // that are not valid that it always blocks.
+    _hours(d) {
+        if (![d.allow_from, d.allow_to].every((t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(t))) return 'none, the times are not valid';
+        const days = String(d.weekdays || '').split(',').filter(Boolean).map((day) => day.charAt(0).toUpperCase() + day.slice(1));
+        return d.allow_from === d.allow_to ? 'all day'
+            : `${d.allow_from} to ${d.allow_to}, ${days.length === 7 ? 'every day' : days.join(', ') || 'on no day'}`;
+    }
+
+    _blocks(d) {
+        return `<p style="margin:0;"><small>Allowed hours: ${this._esc(this._hours(d))}. A choice stays until you change it.</small></p>`
+            + Object.keys(SWITCHES).map((name) => this._block(d, name)).join('');
+    }
 
     _openDialog(uuid) {
         const d = this.rows.find((row) => row.uuid === uuid);
@@ -249,7 +251,7 @@ export default class ParentalControl extends BaseWidget {
         this.dialog = BootstrapDialog.show({
             title: this._esc(d.name),       // which the pop-up takes as HTML
             message: `<div class="pc-dialog" style="position:relative;">${COVER}<div class="pc-dialog-body">${
-                this._switches(d)}</div><small class="pc-note text-danger" role="status"></small></div>`,
+                this._blocks(d)}</div></div>`,
             nl2br: false,
             animate: false,
             draggable: true,
@@ -259,6 +261,9 @@ export default class ParentalControl extends BaseWidget {
             },
             buttons: [{ label: 'Close', action: (dialog) => dialog.close() }],
         });
+        // beside the button, as the rest scrolls: on a phone it would be out of sight there
+        this.dialog.getModalFooter().prepend(
+            '<small class="pc-note text-danger" role="status" style="display:block;text-align:left;"></small>');
     }
 
     // The open pop-up, from the status just read.
@@ -266,10 +271,12 @@ export default class ParentalControl extends BaseWidget {
         if (!this.dialog) return;
         const d = this.rows.find((row) => row.uuid === this.shownUuid);
         if (!d) { this.dialog.close(); return; }
-        const held = $('.pc-dialog-body :focus').attr('data-switch');   // drawing again would lose it
-        $('.pc-dialog-body').html(this._switches(d));
+        const focus = $('.pc-dialog-body :focus');       // drawing again would lose it
+        const [held, setting] = [focus.attr('data-switch'), focus.attr('data-setting')];
+        $('.pc-dialog-body').html(this._blocks(d));
         $('.pc-note').text('');
-        if (held) $(`.pc-dialog-body .pc-toggle[data-switch="${held}"]`).focus();
+        // without scrolling back to it: the parent may have moved on to another choice
+        if (held) $(`.pc-choice[data-switch="${held}"][data-setting="${setting}"]`)[0]?.focus({ preventScroll: true });
     }
 
     _render(data) {

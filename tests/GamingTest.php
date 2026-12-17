@@ -44,7 +44,7 @@ check('decision: schedule follows the schedule',
     [[true, 'gaming: outside allowed hours'], [false, 'gaming: within allowed hours']]);
 check('decision: an unknown setting blocks', gamingDecision(true, true, 'bogus', $within),
     [true, 'unknown gaming setting']);
-check("decision: the widget's switch wins over the setting",
+check("decision: the override wins over the setting",
     [gamingDecision(true, true, 'on', $outside, 'allow'), gamingDecision(true, true, 'off', $within, 'block'),
      gamingDecision(true, true, 'on', $within, 'none')],
     [[false, 'gaming override: allow'], [true, 'gaming override: block'], [true, 'gaming always blocked']]);

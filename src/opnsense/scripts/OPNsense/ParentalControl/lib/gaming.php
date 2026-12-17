@@ -24,7 +24,7 @@ const GAME_LOCAL = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '169.254.0.
  * it follows exactly the rules messaging follows.
  *
  * @param array{bool, string} $schedule scheduleDecision() for this device
- * @param string $override its gaming switch: none, allow or block
+ * @param string $override its gaming override: none, allow or block
  * @return array{bool, string} [blocked, reason]
  */
 function gamingDecision(
