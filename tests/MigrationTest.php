@@ -119,7 +119,8 @@ namespace {
         [count($keys) > 0, array_keys($model->offered ?? [])],
         [true, $keys]);
     $xml = simplexml_load_file(__DIR__ . '/../src/opnsense/mvc/app/models/OPNsense/ParentalControl/ParentalControl.xml');
-    check('migration 1.4.0: the model is 1.4.0', $xml === false ? null : (string)$xml->version, '1.4.0');
+    /* 1.5.0 adds fields only, each with a default, so it has no migration of its own */
+    check('the model is 1.5.0, past every migration', $xml === false ? null : (string)$xml->version, '1.5.0');
 
     finish();
 }

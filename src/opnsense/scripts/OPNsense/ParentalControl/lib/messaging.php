@@ -22,13 +22,25 @@
  * @param array{bool, string} $schedule scheduleDecision() for this device
  * @return array{bool, string} [blocked, reason]
  */
-function categoryDecision(string $what, bool $pluginEnabled, bool $deviceEnabled, string $setting, array $schedule): array
-{
+function categoryDecision(
+    string $what,
+    bool $pluginEnabled,
+    bool $deviceEnabled,
+    string $setting,
+    array $schedule,
+    string $override = 'none'
+): array {
     if (!$pluginEnabled) {
         return [false, 'plugin disabled'];
     }
     if (!$deviceEnabled) {
         return [false, 'device disabled'];
+    }
+    if ($override === 'allow') {
+        return [false, "$what override: allow"];
+    }
+    if ($override === 'block') {
+        return [true, "$what override: block"];
     }
     if ($setting === 'off') {
         return [false, "$what allowed"];
@@ -46,11 +58,17 @@ function categoryDecision(string $what, bool $pluginEnabled, bool $deviceEnabled
  * Should this device be denied messaging right now? categoryDecision() for messaging.
  *
  * @param array{bool, string} $schedule scheduleDecision() for this device
+ * @param string $override its messaging switch: none, allow or block
  * @return array{bool, string} [blocked, reason]
  */
-function messagingDecision(bool $pluginEnabled, bool $deviceEnabled, string $setting, array $schedule): array
-{
-    return categoryDecision('messaging', $pluginEnabled, $deviceEnabled, $setting, $schedule);
+function messagingDecision(
+    bool $pluginEnabled,
+    bool $deviceEnabled,
+    string $setting,
+    array $schedule,
+    string $override = 'none'
+): array {
+    return categoryDecision('messaging', $pluginEnabled, $deviceEnabled, $setting, $schedule, $override);
 }
 
 /**

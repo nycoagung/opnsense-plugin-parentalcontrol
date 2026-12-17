@@ -1,6 +1,6 @@
 <model>
     <mount>//OPNsense/ParentalControl</mount>
-    <version>1.4.0</version>
+    <version>1.5.0</version>
     <description>Per-device internet access control with schedules</description>
     <items>
         <general>
@@ -112,6 +112,24 @@
                     <schedule>Blocked outside allowed hours</schedule>
                 </OptionValues>
             </gaming>
+            <messaging_override type="OptionField">
+                <Required>Y</Required>
+                <Default>none</Default>
+                <OptionValues>
+                    <none>No override</none>
+                    <allow>Force allow</allow>
+                    <block>Force block</block>
+                </OptionValues>
+            </messaging_override>
+            <gaming_override type="OptionField">
+                <Required>Y</Required>
+                <Default>none</Default>
+                <OptionValues>
+                    <none>No override</none>
+                    <allow>Force allow</allow>
+                    <block>Force block</block>
+                </OptionValues>
+            </gaming_override>
             <description type="TextField">
                 <Mask>/^[^&lt;&gt;&quot;'\\]{0,255}$/u</Mask>
                 <ValidationMessage>Up to 255 characters. Angle brackets, quotes and backslash are not allowed.</ValidationMessage>

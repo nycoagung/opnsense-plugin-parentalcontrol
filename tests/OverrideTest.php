@@ -26,15 +26,29 @@ namespace OPNsense\Core {
     }
 }
 
+namespace OPNsense\Core {
+    /** config.xml: lock() holds it and reads it again, as core's does */
+    class Config
+    {
+        public static bool $held = false;
+        private static ?Config $instance = null;
+        public static function getInstance(): Config { return self::$instance ??= new self(); }
+        public function lock($reload = true) { self::$held = true; return $this; }
+    }
+}
+
 namespace OPNsense\Base {
     class ApiMutableModelControllerBase
     {
         public $request;
         public $model;
         public int $saves = 0;
+        /** was config.xml held when the model was first built from it? */
+        public ?bool $heldForModel = null;
 
         public function getModel()
         {
+            $this->heldForModel ??= \OPNsense\Core\Config::$held;
             return $this->model;
         }
 
@@ -50,6 +64,7 @@ namespace {
     require __DIR__ . '/../src/opnsense/mvc/app/controllers/OPNsense/ParentalControl/Api/SettingsController.php';
 
     use OPNsense\Core\Backend;
+    use OPNsense\Core\Config;
     use OPNsense\ParentalControl\Api\SettingsController;
 
     final class FakeRequest
@@ -73,8 +88,10 @@ namespace {
         $c = new SettingsController();
         $c->request = new FakeRequest($post, $fields);
         $c->model = new FakeModel();
-        $c->model->devices['dev-1'] = (object)['override' => 'none'];
+        $c->model->devices['dev-1'] = (object)['override' => 'none', 'messaging_override' => 'none',
+            'gaming_override' => 'none'];
         Backend::$calls = [];
+        Config::$held = false;
         return $c;
     }
 
@@ -98,6 +115,9 @@ namespace {
     check('the sync starts in the background, so the call answers at once',
         Backend::$calls === [['parentalcontrol sync', true]], json_encode(Backend::$calls));
 
+    /* or of two switches pressed together, one request saves its older copy over the other's */
+    check('config.xml is held before the settings are read from it', $c->heldForModel === true, json_encode($c->heldForModel));
+
     foreach (['block', 'none'] as $value) {
         $c = controller(true, ['override' => $value]);
         $c->setOverrideAction('dev-1');
@@ -106,7 +126,21 @@ namespace {
             json_encode(Backend::$calls));
     }
 
+    /* each switch writes its own override; the request without one is the internet's,
+       as a dashboard still open from before the update sends it */
+    foreach (['internet' => 'override', 'messaging' => 'messaging_override', 'gaming' => 'gaming_override'] as $switch => $field) {
+        $c = controller(true, ['switch' => $switch, 'override' => 'block']);
+        $out = $c->setOverrideAction('dev-1');
+        $want = array_merge(['override' => 'none', 'messaging_override' => 'none', 'gaming_override' => 'none'], [$field => 'block']);
+        check("the $switch switch saves its own override and no other, and syncs in the background",
+            $out === ['result' => 'saved', 'override' => 'block'] && (array)$c->model->devices['dev-1'] === $want
+            && $c->saves === 1 && Backend::$calls === [['parentalcontrol sync', true]],
+            json_encode([$out, $c->model->devices['dev-1'], Backend::$calls]));
+    }
+
     $refused = [
+        'an unknown switch' => [true, ['switch' => 'name', 'override' => 'allow'], 'dev-1'],
+        'a list of switches' => [true, ['switch' => ['messaging'], 'override' => 'allow'], 'dev-1'],
         'a GET'           => [false, ['override' => 'allow'], 'dev-1'],
         'an unknown value' => [true, ['override' => 'maybe'], 'dev-1'],
         'an unknown device' => [true, ['override' => 'allow'], 'dev-9'],
@@ -115,7 +149,8 @@ namespace {
         $c = controller($post, $fields);
         $out = $c->setOverrideAction($uuid);
         check("$name is refused, with nothing saved or synced", ($out['result'] ?? '') === 'failed'
-            && $c->saves === 0 && Backend::$calls === [] && $c->model->devices['dev-1']->override === 'none',
+            && $c->saves === 0 && Backend::$calls === [] && array_unique((array)$c->model->devices['dev-1']) === ['override' => 'none']
+            && count((array)$c->model->devices['dev-1']) === 3,
             json_encode([$out, $c->saves, Backend::$calls]));
     }
 

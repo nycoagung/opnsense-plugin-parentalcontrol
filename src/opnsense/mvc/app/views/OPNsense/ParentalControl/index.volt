@@ -347,7 +347,9 @@
                     <th data-column-id="allow_to" data-type="string" data-width="6em">{{ lang._('Until') }}</th>
                     <th data-column-id="override" data-type="string">{{ lang._('Override') }}</th>
                     <th data-column-id="messaging" data-type="string">{{ lang._('Messaging') }}</th>
+                    <th data-column-id="messaging_override" data-type="string" data-visible="false">{{ lang._('Messaging override') }}</th>
                     <th data-column-id="gaming" data-type="string">{{ lang._('Gaming') }}</th>
+                    <th data-column-id="gaming_override" data-type="string" data-visible="false">{{ lang._('Gaming override') }}</th>
                     <th data-column-id="description" data-type="string" data-formatter="safe">{{ lang._('Description') }}</th>
                     <th data-column-id="commands" data-width="7em" data-formatter="commands" data-sortable="false">{{ lang._('Commands') }}</th>
                 </tr>
@@ -356,7 +358,7 @@
             <tfoot>
                 <tr>
                     <td></td>
-                    <td colspan="12"><button data-action="add" type="button" class="btn btn-xs btn-default"><span class="fa fa-plus fa-fw"></span></button></td>
+                    <td colspan="14"><button data-action="add" type="button" class="btn btn-xs btn-default"><span class="fa fa-plus fa-fw"></span></button></td>
                 </tr>
             </tfoot>
         </table>
