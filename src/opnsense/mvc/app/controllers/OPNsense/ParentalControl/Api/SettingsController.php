@@ -4,6 +4,7 @@ namespace OPNsense\ParentalControl\Api;
 
 use OPNsense\Base\ApiMutableModelControllerBase;
 use OPNsense\Core\Backend;
+use OPNsense\Core\Config;
 
 /**
  * CRUD for the device list, the game list and general settings.
@@ -22,7 +23,7 @@ class SettingsController extends ApiMutableModelControllerBase
         return $this->searchBase(
             'devices',
             ['enabled', 'name', 'address', 'mode', 'weekdays', 'allow_from', 'allow_to',
-             'override', 'messaging', 'gaming', 'description']
+             'override', 'messaging', 'messaging_override', 'gaming', 'gaming_override', 'description']
         );
     }
 
@@ -87,12 +88,20 @@ class SettingsController extends ApiMutableModelControllerBase
         return $this->toggleBase('games', $uuid, $enabled);
     }
 
+    /** the dashboard widget's switches, each with the override it writes */
+    private const SWITCHES = [
+        'internet' => 'override',
+        'messaging' => 'messaging_override',
+        'gaming' => 'gaming_override',
+    ];
+
     /**
-     * Set a device's manual override and start a sync to apply it. This is what the
-     * dashboard widget's on/off switch calls. The sync runs in the background: while a
-     * device uses the messaging or gaming block a run takes many seconds, and the
-     * dashboard gives a request 5 seconds before it sends it again. The widget then
-     * reads the status, which the saved override already decides.
+     * Set one of a device's manual overrides and start a sync to apply it. This is what
+     * the dashboard widget's on/off switches call. A request that names no switch means
+     * the internet's: a dashboard opened before the update still sends those. The sync
+     * runs in the background: while a device uses the messaging or gaming block a run
+     * takes many seconds, and the dashboard gives a request 5 seconds before it sends it
+     * again. The widget then reads the status, which the saved override already decides.
      */
     public function setOverrideAction(?string $uuid = null): array
     {
@@ -103,11 +112,19 @@ class SettingsController extends ApiMutableModelControllerBase
         if (!in_array($value, ['none', 'allow', 'block'], true)) {
             return ['result' => 'failed', 'message' => 'invalid override'];
         }
+        $switch = $this->request->getPost('switch', 'striptags', 'internet');
+        $field = is_string($switch) ? (self::SWITCHES[$switch] ?? null) : null;
+        if ($field === null) {
+            return ['result' => 'failed', 'message' => 'unknown switch'];
+        }
+        /* held before the model is read, as core's own set actions do: two switches
+           pressed together would each save the whole configuration as they read it */
+        Config::getInstance()->lock();
         $node = $this->getModel()->getNodeByReference('devices.' . $uuid);
         if ($node === null) {
             return ['result' => 'failed', 'message' => 'unknown device'];
         }
-        $node->override = $value;
+        $node->$field = $value;
         $validation = $this->getModel()->performValidation();
         if ($validation->count() > 0) {
             return ['result' => 'failed', 'message' => 'validation failed'];

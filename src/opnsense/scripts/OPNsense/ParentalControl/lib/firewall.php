@@ -19,8 +19,11 @@ use OPNsense\Core\Config;
  * Validate and save a model. On failure print every message, prefixed with
  * $what - a bare "validation failed" makes a first install impossible to
  * diagnose without a shell - and save nothing.
+ *
+ * @param bool $hold keep config.xml held afterwards, read again: core's save() lets go
+ *                   of it, and whatever was saved next would miss a change made then
  */
-function saveModel(BaseModel $mdl, string $what): bool
+function saveModel(BaseModel $mdl, string $what, bool $hold = false): bool
 {
     $val = $mdl->performValidation();
     if ($val->count() > 0) {
@@ -31,6 +34,9 @@ function saveModel(BaseModel $mdl, string $what): bool
     }
     $mdl->serializeToConfig();
     Config::getInstance()->save();
+    if ($hold) {
+        Config::getInstance()->unlock()->lock();
+    }
     return true;
 }
 

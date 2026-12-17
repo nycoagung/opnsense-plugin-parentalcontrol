@@ -119,15 +119,24 @@ $backend = new Backend();
    is told here, once: its key is held from now on, so it is not offered again. It
    goes to the system log too, since configd, which runs the cron job and Apply,
    discards a script's output. If the save fails, this run blocks what the settings
-   hold. */
+   hold. config.xml is held from reading the settings again until they are saved, or
+   a switch pressed on the widget meanwhile would be undone. */
 if ($mode !== 'status') {
-    $offer = $mdl->addShippedGames(shippedServers(GAME_DATA_FILE));
+    $shipped = shippedServers(GAME_DATA_FILE);
+    $offer = $mdl->addShippedGames($shipped);
+    if ($offer['changed']) {
+        Config::getInstance()->lock();
+        $mdl = new ParentalControl();
+        $offer = $mdl->addShippedGames($shipped);
+        $saved = saveModel($mdl, 'games');
+        Config::getInstance()->unlock();
+        if (!$saved) {
+            $mdl = new ParentalControl();
+        }
+    }
     foreach ($offer['clashes'] as $clash) {
         fwrite(STDERR, "gaming: $clash\n");
         log_msg("gaming: $clash", LOG_WARNING);
-    }
-    if ($offer['changed'] && !saveModel($mdl, 'games')) {
-        $mdl = new ParentalControl();
     }
 }
 /* every game, by uuid; only the switched-on ones are looked up and blocked */
@@ -150,9 +159,10 @@ $msgApps = array_values(array_filter(explode(',', $mdl->general->messaging_apps-
  * Resolve one device to blocked/allowed plus a human reason.
  *
  * @param array{bool, string} $schedule deviceSchedule() for this device
+ * @param string $override its override, or 'none' for what Mode and the hours give
  * @return array{bool, string} [blocked, reason]
  */
-function resolveDevice(BaseField $dev, bool $enabled, array $schedule): array
+function resolveDevice(BaseField $dev, bool $enabled, array $schedule, string $override): array
 {
     if (!$enabled) {
         return [false, 'plugin disabled'];
@@ -160,10 +170,10 @@ function resolveDevice(BaseField $dev, bool $enabled, array $schedule): array
     if (!$dev->enabled->isEqual('1')) {
         return [false, 'device disabled'];
     }
-    if ($dev->override->isEqual('allow')) {
+    if ($override === 'allow') {
         return [false, 'override: allow'];
     }
-    if ($dev->override->isEqual('block')) {
+    if ($override === 'block') {
         return [true, 'override: block'];
     }
     if ($dev->mode->isEqual('allow')) {
@@ -264,16 +274,27 @@ function resolveDevices(iterable $items, bool $enabled, callable $lookup): array
     $inUse = ['messaging' => false, 'gaming' => false];
     foreach ($items as $uuid => $dev) {
         $on = $dev->enabled->isEqual('1');
+        $override = $dev->override->getValue();
         $messaging = $dev->messaging->getValue();
         $gaming = $dev->gaming->getValue();
+        $messagingOverride = $dev->messaging_override->getValue();
+        $gamingOverride = $dev->gaming_override->getValue();
         $schedule = deviceSchedule($dev);
         $decisions = [
-            'internet' => resolveDevice($dev, $enabled, $schedule),
-            'messaging' => messagingDecision($enabled, $on, $messaging, $schedule),
-            'gaming' => gamingDecision($enabled, $on, $gaming, $schedule),
+            'internet' => resolveDevice($dev, $enabled, $schedule, $override),
+            'messaging' => messagingDecision($enabled, $on, $messaging, $schedule, $messagingOverride),
+            'gaming' => gamingDecision($enabled, $on, $gaming, $schedule, $gamingOverride),
         ];
-        $inUse['messaging'] = $inUse['messaging'] || ($enabled && $on && $messaging !== 'off');
-        $inUse['gaming'] = $inUse['gaming'] || ($enabled && $on && $gaming !== 'off');
+        /* what the settings give by themselves now: a switch pressed back to that needs
+           no override, and one left behind would win over the hours later */
+        $internetAlone = resolveDevice($dev, $enabled, $schedule, 'none')[0];
+        $messagingAlone = messagingDecision($enabled, $on, $messaging, $schedule)[0];
+        $gamingAlone = gamingDecision($enabled, $on, $gaming, $schedule)[0];
+        /* by its setting, or by its switch alone: that too needs the server lists */
+        $inUse['messaging'] = $inUse['messaging']
+            || ($enabled && $on && ($messaging !== 'off' || $messagingOverride === 'block'));
+        $inUse['gaming'] = $inUse['gaming']
+            || ($enabled && $on && ($gaming !== 'off' || $gamingOverride === 'block'));
 
         $addresses = deviceAddresses($dev->address->getValue());
         [$targets, $unseen] = deviceTargets($addresses, $lookup);
@@ -299,14 +320,19 @@ function resolveDevices(iterable $items, bool $enabled, callable $lookup): array
             'resolved' => implode(', ', $targets),
             'unresolved' => $unseen,
             'mode' => $dev->mode->getValue(),
-            'override' => $dev->override->getValue(),
+            'override' => $override,
+            'setting_blocks' => $internetAlone,
             'enabled' => $on,
             'blocked' => $decisions['internet'][0],
             'reason' => $decisions['internet'][1],
             'messaging' => $messaging,
+            'messaging_override' => $messagingOverride,
+            'messaging_setting_blocks' => $messagingAlone,
             'messaging_blocked' => $decisions['messaging'][0],
             'messaging_reason' => $decisions['messaging'][1],
             'gaming' => $gaming,
+            'gaming_override' => $gamingOverride,
+            'gaming_setting_blocks' => $gamingAlone,
             'gaming_blocked' => $decisions['gaming'][0],
             'gaming_reason' => $decisions['gaming'][1],
         ];
@@ -384,11 +410,15 @@ function macToAddresses(string $mac): array
  *
  * Only writes when something genuinely differs. This runs once a minute, and
  * saving the config every minute would bloat the revision history for nothing.
+ * Then config.xml is held, and read again first: see the aliases and rules below.
  */
 function ensureCronJob(Backend $backend, bool $enabled): void
 {
+    if ($enabled === (cronState() === 'enabled')) {
+        return;
+    }
+    Config::getInstance()->lock();
     $cron = new Cron();
-    $want = $enabled ? '1' : '0';
     $found = null;
     foreach ($cron->jobs->job->iterateItems() as $job) {
         if ($job->origin->isEqual('parentalcontrol')
@@ -398,30 +428,24 @@ function ensureCronJob(Backend $backend, bool $enabled): void
         }
     }
 
-    $changed = false;
     if ($found === null) {
-        if (!$enabled) {
-            return;                     /* nothing to create, nothing to disable */
-        }
-        $job = $cron->jobs->job->Add();
-        $job->origin = 'parentalcontrol';
-        $job->enabled = '1';
-        $job->minutes = '*';
-        $job->hours = '*';
-        $job->days = '*';
-        $job->months = '*';
-        $job->weekdays = '*';
-        $job->who = 'root';
-        $job->command = 'parentalcontrol sync';
-        $job->parameters = '';
-        $job->description = CRON_DESCRIPTION;
-        $changed = true;
-    } elseif (!$found->enabled->isEqual($want)) {
-        $found->enabled = $want;
-        $changed = true;
+        $found = $cron->jobs->job->Add();
+        $found->origin = 'parentalcontrol';
+        $found->minutes = '*';
+        $found->hours = '*';
+        $found->days = '*';
+        $found->months = '*';
+        $found->weekdays = '*';
+        $found->who = 'root';
+        $found->command = 'parentalcontrol sync';
+        $found->parameters = '';
+        $found->description = CRON_DESCRIPTION;
     }
+    $found->enabled = $enabled ? '1' : '0';
 
-    if (!$changed || !saveModel($cron, 'cron')) {
+    $saved = saveModel($cron, 'cron');
+    Config::getInstance()->unlock();
+    if (!$saved) {
         return;
     }
     /* 'cron restart' is what regenerates the crontab - core's own cron
@@ -642,10 +666,12 @@ if ($mode === 'status') {
     $cache = readCache(MSG_CACHE_FILE);
     /* gaming, read the same way */
     $gameConflict = gamingConflict($aliases);
+    $gameExempt = $gameConflict === null ? tableContents($backend, GAME_EXEMPT_ALIAS) : [];
     $gameError = $gameConflict;
     if ($gameError === null && $gameInUse) {
         $gameError = gamingObjectsProblem($aliases, configRows('/opnsense/OPNsense/Firewall/Filter/rules/rule'))
-            ?? (gamingData(GAME_DATA_FILE) === null ? GAME_DATA_MISSING : null);
+            ?? (gamingData(GAME_DATA_FILE) === null ? GAME_DATA_MISSING : null)
+            ?? gamingRefusal(null, $gameExempt);
     }
     $gameCache = readGamingCache(GAME_CACHE_FILE);
     echo json_encode([
@@ -678,7 +704,7 @@ if ($mode === 'status') {
             'exempt_table' => GAME_EXEMPT_ALIAS,
             /* under a conflict those tables belong to someone else's aliases */
             'entries' => $gameConflict === null ? count(tableContents($backend, GAME_SERVERS_ALIAS)) : 0,
-            'exempt_entries' => $gameConflict === null ? count(tableContents($backend, GAME_EXEMPT_ALIAS)) : 0,
+            'exempt_entries' => count($gameExempt),
             'learned' => count(learnedAddresses($gameCache['hosts'])),
             'refreshed_at' => $gameInUse ? $gameCache['refreshed_at'] : null,
             'errors' => $gameInUse ? $gameCache['errors'] : [],
@@ -696,6 +722,13 @@ if ($mode === 'status') {
 ensureCronJob($backend, $enabled);
 
 /* ---- make sure the alias and rule exist ---------------------------------- */
+
+/* Held from here until the last object is made, and read again first: a switch
+   pressed on the widget meanwhile saves an override, and saving the configuration as
+   this run read it earlier would undo that. core's save() lets go of it, so every
+   save below takes it back (saveModel()'s $hold). It also waits here for whoever
+   holds it, every run; core's own holders are done within a moment. */
+Config::getInstance()->lock();
 
 $cfgChanged = false;
 $aliasMdl = new Alias();
@@ -742,7 +775,7 @@ if ($localNode === null) {
     $localNode->name = $localAlias;
     $cfgChanged = true;
 }
-if ($cfgChanged && !saveModel($aliasMdl, 'alias')) {
+if ($cfgChanged && !saveModel($aliasMdl, 'alias', true)) {
     exit(1);
 }
 
@@ -788,7 +821,7 @@ if ($ruleNode === null || $ruleChanged) {
         $rule->destination_not = '1';
         $rule->description = $ruleDescr;
     }
-    if (!saveModel($filterMdl, 'rule')) {
+    if (!saveModel($filterMdl, 'rule', true)) {
         exit(1);
     }
     $cfgChanged = true;
@@ -829,7 +862,7 @@ function ensureMessagingObjects(bool &$cfgChanged): ?string
         }
     }
     if ($aliasAdded) {
-        if (!saveModel($aliasMdl, 'alias')) {
+        if (!saveModel($aliasMdl, 'alias', true)) {
             return 'aliases failed validation';
         }
         $cfgChanged = true;
@@ -860,7 +893,7 @@ function ensureMessagingObjects(bool &$cfgChanged): ?string
         }
     }
     if ($ruleAdded) {
-        if (!saveModel($filterMdl, 'rule')) {
+        if (!saveModel($filterMdl, 'rule', true)) {
             return 'rules failed validation';
         }
         $cfgChanged = true;
@@ -922,7 +955,7 @@ function ensureGamingObjects(bool &$cfgChanged, array $gaming): ?string
         }
     }
     if ($aliasSaved) {
-        if (!saveModel($aliasMdl, 'alias')) {
+        if (!saveModel($aliasMdl, 'alias', true)) {
             return 'aliases failed validation';
         }
         $cfgChanged = true;
@@ -959,7 +992,7 @@ function ensureGamingObjects(bool &$cfgChanged, array $gaming): ?string
         }
     }
     if ($ruleAdded) {
-        if (!saveModel($filterMdl, 'rule')) {
+        if (!saveModel($filterMdl, 'rule', true)) {
             return 'rules failed validation';
         }
         $cfgChanged = true;
@@ -1005,6 +1038,9 @@ if ($gameObjectsOk && $gameInUse) {
 if ($gameError !== null) {
     fwrite(STDERR, "gaming: $gameError\n");
 }
+
+/* the filter reload below reads config.xml too */
+Config::getInstance()->unlock();
 
 /* Entries go into a fixed-name table only while the plugin's own alias has that
    name. After a rename by hand, or when the alias could not be made, `pfctl -T add`

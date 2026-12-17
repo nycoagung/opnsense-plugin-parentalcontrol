@@ -29,6 +29,27 @@ WWW: https://github.com/nycoagung/opnsense-plugin-parentalcontrol
 Plugin Changelog
 ----------------
 
+0.6.0
+
+* The widget has a Messaging and a Gaming switch beside the Internet one for every
+  device. A button in the device's row shows the three states and opens a pop-up
+  with the switches
+* Each is an override of its own: it does not edit the device's Messaging or Gaming
+  setting, and Back to normal, under an overridden switch, hands the device back to
+  it. Flicking a switch back to what the setting gives at that moment clears the
+  override by itself
+* The Internet switch does that too: a device switched off and on again during its
+  allowed hours is blocked when they end. Before, it stayed allowed until the clock
+  button was pressed. A Force allow left by an earlier release stays: press Back to
+  normal once on each device whose state says "override: allow"
+* The overrides are also in the device's dialog, as Messaging override and Gaming
+  override
+* While a device's internet is off its Messaging and Gaming switches are faded,
+  since they change nothing until it is back
+* The widget says so when a messaging or gaming block in use cannot be enforced
+* A change saved while the sync makes its aliases, rules or cron job, or adds a
+  release's new games, is no longer lost
+
 0.5.0
 
 * A device takes several addresses, separated by commas: IPv4 addresses, networks

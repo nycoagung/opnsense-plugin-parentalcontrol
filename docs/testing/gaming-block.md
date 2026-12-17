@@ -179,6 +179,16 @@ minutes from now. Keep Mode at Always allowed.
       "gaming: within allowed hours".
 - [ ] Within a minute of `<window-end>` they fail again.
 
+### The widget's Gaming switch
+
+On the dashboard, with the test device's Gaming set to Not blocked, press the button
+in its row:
+
+- [ ] Switch Gaming off, and Messaging off within two seconds of it. Both switches
+      still show Off after a minute. Within a minute a game fails to connect, and
+      `pfctl -t NoGaming -T show` lists `<device-ip>`.
+- [ ] Switch both on again. The game connects, and no *Back to normal* is left.
+
 ## 9 Reboot
 
 With the device on Blocked, reboot the firewall.

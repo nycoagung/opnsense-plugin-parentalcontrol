@@ -50,7 +50,8 @@ class Device extends BaseField
     public function __construct(array $set)
     {
         $defaults = ['enabled' => '1', 'name' => 'Phone', 'address' => '', 'mode' => 'allow', 'weekdays' => '',
-            'allow_from' => '07:00', 'allow_to' => '21:00', 'override' => 'none', 'messaging' => 'off', 'gaming' => 'off'];
+            'allow_from' => '07:00', 'allow_to' => '21:00', 'override' => 'none', 'messaging' => 'off', 'gaming' => 'off',
+            'messaging_override' => 'none', 'gaming_override' => 'none'];
         foreach ($set + $defaults as $name => $value) {
             $this->$name = new BaseField($value);
         }
@@ -150,6 +151,49 @@ check('an override blocks every address, over an allowed mode',
     $sets($resolve(['address' => $all, 'override' => 'block']))['internet'], $both);
 check('an override allows every address, over a blocked mode',
     $sets($resolve(['address' => $all, 'mode' => 'block', 'override' => 'allow']))['internet'], []);
+check('the messaging switch blocks every address from messaging alone, over Not blocked',
+    $sets($resolve(['address' => $all, 'messaging_override' => 'block'])),
+    ['internet' => [], 'messaging' => $both, 'gaming' => []]);
+check('the gaming switch blocks every address from gaming alone, over Not blocked',
+    $sets($resolve(['address' => $all, 'gaming_override' => 'block'])),
+    ['internet' => [], 'messaging' => [], 'gaming' => $both]);
+$denied = ['address' => $all, 'messaging' => 'on', 'gaming' => 'on'];
+check('the messaging switch allows messaging alone, over Blocked',
+    $sets($resolve($denied + ['messaging_override' => 'allow'])), ['internet' => [], 'messaging' => [], 'gaming' => $both]);
+check('the gaming switch allows gaming alone, over Blocked',
+    $sets($resolve($denied + ['gaming_override' => 'allow'])), ['internet' => [], 'messaging' => $both, 'gaming' => []]);
+check('the internet switch leaves messaging and gaming as they are',
+    $sets($resolve($denied + ['override' => 'allow'])), ['internet' => [], 'messaging' => $both, 'gaming' => $both]);
+$r = $resolve($denied + ['messaging_override' => 'allow', 'gaming_override' => 'block']);
+check('the status holds each switch beside its setting, and why', array_intersect_key($r['devices'][0], array_flip(
+    ['messaging', 'messaging_override', 'messaging_blocked', 'messaging_reason',
+     'gaming', 'gaming_override', 'gaming_blocked', 'gaming_reason'])),
+    ['messaging' => 'on', 'messaging_override' => 'allow', 'messaging_blocked' => false,
+     'messaging_reason' => 'messaging override: allow',
+     'gaming' => 'on', 'gaming_override' => 'block', 'gaming_blocked' => true, 'gaming_reason' => 'gaming override: block']);
+/* what the setting alone gives now, for the switch to go back to without an override */
+$hours = ['weekdays' => 'mon,tue,wed,thu,fri,sat,sun', 'allow_from' => '00:00', 'allow_to' => '00:00'];     /* all day */
+$alone = function (array $set) use ($resolve): array {
+    $d = $resolve($set + ['address' => '192.0.2.10'])['devices'][0];
+    return [$d['messaging_setting_blocks'], $d['gaming_setting_blocks']];
+};
+foreach (['none', 'allow', 'block'] as $o) {
+    $by = ['messaging_override' => $o, 'gaming_override' => $o];
+    check("what the settings give by themselves, whatever the switches say ($o)", [
+        $alone($by + ['messaging' => 'on']), $alone($by + ['gaming' => 'on']),
+        $alone($by + ['messaging' => 'schedule', 'gaming' => 'schedule']),
+        $alone($by + ['messaging' => 'schedule', 'gaming' => 'schedule'] + $hours),
+    ], [[true, false], [false, true], [true, true], [false, false]]);
+}
+$internetAlone = fn(array $set): bool => $resolve($set + ['address' => '192.0.2.10'])['devices'][0]['setting_blocks'];
+foreach (['none', 'allow', 'block'] as $o) {
+    check("what Mode and the hours give by themselves, whatever the internet switch says ($o)", [
+        $internetAlone(['override' => $o]), $internetAlone(['override' => $o, 'mode' => 'block']),
+        $internetAlone(['override' => $o, 'mode' => 'schedule']),
+        $internetAlone(['override' => $o, 'mode' => 'schedule'] + $hours),
+        $internetAlone(['override' => $o, 'mode' => 'block', 'enabled' => '0']),
+    ], [false, true, true, false, false]);
+}
 check('outside its hours every address is blocked', $sets($resolve(['address' => $all, 'mode' => 'schedule']))['internet'], $both);
 
 check('two devices: the blocks hold the addresses of those blocked',
@@ -173,6 +217,14 @@ check('messaging and gaming are in use once a device uses them', [
     $resolve(['address' => $all, 'gaming' => 'on', 'messaging' => 'on', 'enabled' => '0'])['in_use'],
 ], [['messaging' => false, 'gaming' => false], ['messaging' => true, 'gaming' => false],
     ['messaging' => false, 'gaming' => true], ['messaging' => false, 'gaming' => false]]);
+/* or the server lists would not be loaded for a device blocked by its switch alone */
+check('a switch that blocks uses messaging or gaming too, unless the device is disabled', [
+    $resolve(['address' => $all, 'messaging_override' => 'block'], ['address' => '192.0.2.30'])['in_use'],
+    $resolve(['address' => $all, 'gaming_override' => 'block'], ['address' => '192.0.2.30'])['in_use'],
+    $resolve(['address' => $all, 'messaging_override' => 'allow', 'gaming_override' => 'allow'])['in_use'],
+    $resolve(['address' => $all, 'messaging_override' => 'block', 'gaming_override' => 'block', 'enabled' => '0'])['in_use'],
+], [['messaging' => true, 'gaming' => false], ['messaging' => false, 'gaming' => true],
+    ['messaging' => false, 'gaming' => false], ['messaging' => false, 'gaming' => false]]);
 
 /* ---- what the settings accept -------------------------------------------- */
 
@@ -193,6 +245,14 @@ $refused = [
 ];
 foreach ($refused as $value) {
     check("refused: '$value'", preg_match($mask, $value), 0);
+}
+
+/* the three switches take the same values and start without an override */
+$values = fn(string $field): array => [array_keys((array)$xml->items->devices->$field->OptionValues),
+    (string)$xml->items->devices->$field->Default, (string)$xml->items->devices->$field->Required];
+foreach (['override', 'messaging_override', 'gaming_override'] as $field) {
+    check("settings: $field is none, allow or block, and none at first",
+        $values($field), [['none', 'allow', 'block'], 'none', 'Y']);
 }
 
 /* what is accepted is read as that many addresses, none of them left out later */

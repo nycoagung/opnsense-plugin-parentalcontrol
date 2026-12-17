@@ -58,7 +58,19 @@
         <id>device.override</id>
         <label>Override</label>
         <type>dropdown</type>
-        <help>Temporarily force the device allowed or blocked, ignoring the schedule. The dashboard widget sets this.</help>
+        <help>Force the device allowed or blocked, ignoring the schedule, until this is set back to No override. The dashboard widget's Internet switch sets this.</help>
+    </field>
+    <field>
+        <id>device.messaging_override</id>
+        <label>Messaging override</label>
+        <type>dropdown</type>
+        <help>Allow or block messaging, ignoring the Messaging setting above, until this is set back to No override. Blocking also stops every notification on the device, including iMessage and incoming FaceTime calls. The dashboard widget's Messaging switch sets this.</help>
+    </field>
+    <field>
+        <id>device.gaming_override</id>
+        <label>Gaming override</label>
+        <type>dropdown</type>
+        <help>Allow or block gaming, ignoring the Gaming setting above, until this is set back to No override. The dashboard widget's Gaming switch sets this.</help>
     </field>
     <field>
         <id>device.description</id>

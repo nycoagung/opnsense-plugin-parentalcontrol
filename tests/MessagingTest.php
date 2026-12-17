@@ -73,6 +73,22 @@ check('decision: unknown setting fails closed',
     messagingDecision(true, true, 'sometimes', [false, 'x']),
     [true, 'unknown messaging setting']);
 
+/* the widget's switch, over whatever the setting says */
+foreach (['off', 'on', 'schedule', 'sometimes'] as $setting) {
+    check("decision: the switch allows, over '$setting'",
+        messagingDecision(true, true, $setting, [true, 'x'], 'allow'),
+        [false, 'messaging override: allow']);
+    check("decision: the switch blocks, over '$setting'",
+        messagingDecision(true, true, $setting, [false, 'x'], 'block'),
+        [true, 'messaging override: block']);
+}
+check('decision: no override leaves the setting in charge',
+    [messagingDecision(true, true, 'on', [false, 'x'], 'none'), messagingDecision(true, true, 'off', [true, 'x'], 'none')],
+    [[true, 'messaging always blocked'], [false, 'messaging allowed']]);
+check('decision: the switch blocks nothing while the plugin or the device is disabled',
+    [messagingDecision(false, true, 'on', [true, 'x'], 'block'), messagingDecision(true, false, 'on', [true, 'x'], 'block')],
+    [[false, 'plugin disabled'], [false, 'device disabled']]);
+
 /* ---- isIpv4, isIpv4Cidr, ipv4InCidr ---------------------------------------- */
 
 check('ipv4: strict dotted quad',

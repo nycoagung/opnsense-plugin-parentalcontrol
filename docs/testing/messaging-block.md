@@ -184,6 +184,26 @@ stays Always allowed, so the window steers only messaging, not the device's inte
 - [ ] Set Internet allowed from to `<window-start>` and until to a time after it,
       then press Apply. Within a minute after `<window-start>` the apps work again.
 
+### The widget's Messaging switch
+
+On the dashboard, with the test device still set to "Blocked outside allowed hours"
+and inside its hours, press the button in its row. The switches open in a pop-up.
+
+- [ ] Switch Messaging off. Within a minute the apps are blocked, *Back to normal*
+      stands under its name, and its icon in the row is red. Right after the first
+      press ever it may say that the change is being applied, never that messaging is
+      not being blocked.
+- [ ] Switch it on again. The apps work, and *Back to normal* is gone.
+- [ ] Set Internet allowed until to a few minutes from now and press Apply. After that
+      time the apps are blocked: the off and on left nothing behind.
+- [ ] Switch Messaging on outside the hours. The apps work, and *Back to normal*
+      blocks them again.
+- [ ] Switch Internet off. The Messaging and Gaming switches are faded.
+- [ ] Switch it on again inside the hours, with Mode set to Scheduled. No *Back to
+      normal* is left, and the internet goes off when the hours end.
+- [ ] Switch it on after the hours. The pop-up says that it stays this way every day,
+      and it does, until *Back to normal*.
+
 ## 10 Choosing apps
 
 With the test device set to Blocked:
