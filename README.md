@@ -8,6 +8,9 @@ Adds **Firewall → Parental Control** and a dashboard widget that shows each de
 changes what is blocked for it. Blocked devices lose *internet only* — printers, media
 players, NAS and local dashboards keep working.
 
+Screenshots, a tour and common questions:
+[Parental Control for OPNsense](https://windows-hq.com/opnsense-parentalcontrol/) on Windows-HQ.
+
 ## How it enforces
 
 The internet switch is two aliases and one rule: an externally-managed alias
